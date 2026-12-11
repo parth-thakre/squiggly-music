@@ -1,11 +1,11 @@
-import { ChevronLeft, ListMusic, MessageSquareQuote, PictureInPicture2, Search as SearchIcon } from 'lucide-react';
-import { createContext, memo, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { ChevronLeft, Ellipsis, ListMusic, MessageSquareQuote, PictureInPicture2, Search as SearchIcon, Settings2, X } from 'lucide-react';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import type { Connection, Track } from '../../../../../packages/core/contracts';
 import { current, currentEntry, optimisticVolume, outputDescription, player, usePlayer } from './player';
 import { nav, useCanGoBack, useRoute, type Route } from './route';
 import { DeckLyrics, Lyrics } from './lyrics';
 import { ContextMenu, onMenuError, openMenu } from './menu';
-import { Cover, Glyph, kHz, neutral, splitTitle, useNextCover, useNextCoverAsked } from './ui';
+import { Cover, Glyph, kHz, neutral, splitTitle, useNextCover, useNextCoverAsked, useWide } from './ui';
 import { paletteStyle, Position, TransportButtons, useRoomPalette } from './transport';
 import { FavoriteToggle, RepeatButton, ShuffleButton, SleepNote } from './transport';
 import { asHex } from './palette';
@@ -105,6 +105,7 @@ function Mark() {
 const Bar = memo(function Bar() {
   const route = useRoute();
   const canGoBack = useCanGoBack();
+  const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState(route.view === 'search' ? route.query : '');
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // The search route this field last went to. Any other route change came from elsewhere
@@ -131,10 +132,11 @@ const Bar = memo(function Bar() {
     <div className="bar-top">
     {/* The wordmark goes home, as a site's logo does. */}
     <button type="button" className="wordmark" aria-label="Squiggly home" aria-current={route.view === 'home' ? 'page' : undefined}
-      onClick={() => nav.go({ view: 'home' })}><Mark />Squiggly</button>
+      onClick={() => openSection('home')}><Mark />Squiggly</button>
     {canGoBack && <button type="button" className="text-button back" aria-label="Back" title="Back" onClick={() => nav.back()}><ChevronLeft aria-hidden="true" /><span className="back-word">Back</span></button>}
-    <label className="search-field"><SearchIcon aria-hidden="true" />
-    <input className="search" type="search" placeholder="Find anything" aria-label="Search your library" value={query}
+    <div className="search-field" onClick={() => input.current?.focus()}>
+    <SearchIcon aria-hidden="true" />
+    <input ref={input} className="search" type="search" placeholder="Search library" aria-label="Search your library" value={query}
       onChange={event => {
         const value = event.target.value; setQuery(value);
         clearTimeout(timer.current); dropFocusRequest();
@@ -154,9 +156,14 @@ const Bar = memo(function Bar() {
           setQuery('');
           if (route.view === 'search') { if (canGoBack) nav.back(); else nav.go({ view: 'records' }, true); }
         }
-      }} /></label>
-    {/* Phones have no Ctrl+K; the palette opens from here. */}
-    <button type="button" className="text-button bar-commands" onClick={openPalette}>Commands</button>
+      }} />
+    {query && <button type="button" className="search-clear" aria-label="Clear search" title="Clear search"
+      onMouseDown={event => event.preventDefault()} onClick={() => {
+        clearTimeout(timer.current); dropFocusRequest();
+        setQuery(''); search('');
+      }}><X aria-hidden="true" /></button>}
+    </div>
+    <AppMenu />
     </div>
     {/* On phones this row moves to the bottom of the screen, under the thumb. */}
     <nav className="sections" aria-label="Library">
@@ -165,10 +172,49 @@ const Bar = memo(function Bar() {
   </header>;
 });
 
+// Older WebViews lack native popovers. A modal dialog still gives those
+// browsers a top layer, keyboard focus management and Escape dismissal.
+const nativePopover = typeof HTMLElement.prototype.showPopover === 'function';
+function menuTrigger(id: string) {
+  return nativePopover ? { popoverTarget: id } : {
+    'aria-haspopup': 'dialog' as const,
+    onClick: () => document.querySelector<HTMLDialogElement>(`#${id}`)?.showModal(),
+  };
+}
+function closePanel(panel: HTMLDialogElement | null) {
+  if (nativePopover) panel?.hidePopover();
+  else panel?.close();
+}
+function dismissPanel(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target === event.currentTarget || (event.target as Element).closest('button')) closePanel(event.currentTarget);
+}
+
+// Keep app controls available even when the player is empty.
+function AppMenu() {
+  const route = useRoute();
+  const menu = useRef<HTMLDialogElement>(null);
+  useEffect(() => { closePanel(menu.current); }, [route]);
+  return <>
+    <button type="button" className="app-menu-button icon-button" aria-label="App menu" title="App menu" {...menuTrigger('app-menu')}>
+      <Settings2 aria-hidden="true" />
+    </button>
+    <dialog id="app-menu" className="app-menu" ref={menu} popover={nativePopover ? 'auto' : undefined} aria-label="App menu" onClick={dismissPanel}>
+      <AppLinks />
+    </dialog>
+  </>;
+}
+
+// Tap the current section again to return to the top without losing its filters.
+function openSection(view: (typeof sections)[number]['view'] | 'home') {
+  const route = nav.current;
+  if (route.view === view && !(route.view === 'tracks' && route.artistId)) nav.scroller?.scrollTo(0, 0);
+  else nav.go({ view });
+}
+
 // A drag held over a section opens it, so what it carries can reach that section's pages.
 function SectionButton({ view, label, current }: { view: (typeof sections)[number]['view']; label: string; current: boolean }) {
   const spring = useSpringOpen(() => { if (nav.current.view !== view) nav.go({ view }); });
-  return <button type="button" aria-current={current ? 'page' : undefined} onClick={() => nav.go({ view })} {...spring}>{label}</button>;
+  return <button type="button" aria-current={current ? 'page' : undefined} onClick={() => openSection(view)} {...spring}>{label}</button>;
 }
 
 // Memoized with no props: only a route change (or the connection) re-renders the page.
@@ -219,11 +265,13 @@ const Deck = memo(function Deck() {
   const engine = usePlayer(s => s.engine);
   const radio = usePlayer(s => s.radio);
   const starting = usePlayer(s => s.radioStarting);
+  const canResume = usePlayer(s => !!s.resumable?.tracks[s.resumable.currentIndex]);
   // Autoplay asked about the last song, playing now, and found nothing new to follow it.
   const autoplayOn = useSettings().autoplay;
   const missed = usePlayer(s => s.index === s.queue.length - 1 && s.autoplay.missed !== null && s.autoplay.missed === s.entryIds[s.index]) && autoplayOn;
   // A station's byline: what it says is on, when it says (see useByline).
   const announced = usePlayer(s => s.stationTitle);
+  const wide = useWide();
   const [expanded, setExpanded] = useState(false);
   const [sheetLyrics, setSheetLyrics] = useState(false);
   const route = useRoute();
@@ -233,14 +281,22 @@ const Deck = memo(function Deck() {
   useSwipeSongs(deck, entry ?? track?.id);
   // Folding to the cover screen unmounts the deck; its open sheet's history entry goes with it.
   useEffect(() => { if (expanded) return () => nav.closeOverlay(); }, [expanded]);
-  // Nothing on the platter: the saved queue's song where there is one (the one place it's
-  // offered), else a line saying how to start. No empty sleeve.
-  if (!track) return <aside className="deck deck-idle" aria-label="Now playing">
-    {starting ? <p className="deck-empty" role="status">Finding songs like {starting}…</p>
-      : <Resume fallback={<p className="deck-empty">Nothing playing.</p>} />}
-    {engine === 'unavailable' || engine === 'crashed' ? <EngineError /> : error && <DeckError message={error} />}
-    <DeckLinks />
-  </aside>;
+  // Only a playing song or a saved queue needs the whole rail. Keep errors and
+  // release notices visible in a small strip when the library has the full width.
+  if (!track) {
+    const problem = engine === 'unavailable' || engine === 'crashed' ? <EngineError /> : error && <DeckError message={error} />;
+    if (canResume && !starting) return <aside className="deck deck-idle" aria-label="Now playing">
+      <Resume />
+      {problem}
+      <DeckNotices />
+    </aside>;
+    return <aside className="idle-status" aria-label="Player status">
+      {starting && <span role="status">Finding songs like {starting}…</span>}
+      {problem}
+      <UpdateLink />
+      <BetaMarker />
+    </aside>;
+  }
   const name = splitTitle(track.title, track.album);
   // Phones show a strip; tapping it opens the full deck as a sheet the back gesture closes.
   const open = () => nav.openOverlay(() => setExpanded(true), () => setExpanded(false));
@@ -263,16 +319,17 @@ const Deck = memo(function Deck() {
     </div>
     <div className="deck-bottom">
       <div className="deck-text">
-        <h2 className={`deck-title${name.main.length > 27 ? ' longer' : name.main.length > 20 ? ' long' : ''}`} title={name.main}>{name.main}{name.extra && <span className="deck-tail"> {name.extra}</span>}</h2>
-        <p className="deck-sub">
-          {isStation(track) ? announced ?? 'Internet radio' : <>
-            <span className="deck-artists"><Credits text={track.artist} artistId={track.artistId} artists={track.artists} /></span>
-            {track.album && <span className="deck-album">
-              <span className="deck-on">{' on '}</span>
-              {track.albumId ? <button type="button" className="link" data-warm={`album:${track.albumId}`} onClick={() => nav.go({ view: 'album', id: track.albumId! })}>{splitTitle(track.album).main}</button> : splitTitle(track.album).main}
-            </span>}
-          </>}
-        </p>
+        <div className="deck-info">
+          <h2 className={`deck-title${name.main.length > 20 ? ' long' : ''}`} title={track.title}>{name.main}{name.extra && <span className="deck-tail"> {name.extra}</span>}</h2>
+          <div className="deck-sub">
+            {isStation(track) ? <span className="deck-station" title={announced ?? undefined}>{announced ?? 'Internet radio'}</span> : !wide && !expanded ? track.artist : <>
+              <DeckArtists key={track.id} track={track} />
+              {track.album && <span className="deck-album" title={track.album}>
+                {track.albumId ? <button type="button" className="link" data-warm={`album:${track.albumId}`} onClick={() => nav.go({ view: 'album', id: track.albumId! })}>{splitTitle(track.album).main}</button> : splitTitle(track.album).main}
+              </span>}
+            </>}
+          </div>
+        </div>
         <DeckSlots placement="under-title" track={track} />
       </div>
       <button type="button" className="deck-open" aria-label={`Open now playing: ${name.main}`} onClick={open} />
@@ -281,39 +338,92 @@ const Deck = memo(function Deck() {
         <ShuffleButton />
         <TransportButtons playing={playing} />
         <RepeatButton />
-        <Volume />
       </div>
-      {/* What the page shows next to the deck: Lyrics, Queue, Mini player, plus inline rating and heart. */}
       <div className="deck-actions">
         <button type="button" className="icon-button labelled" aria-label="Lyrics" title="Lyrics" aria-pressed={route.view === 'lyrics'} aria-current={route.view === 'lyrics' ? 'page' : undefined} onClick={toggleLyrics}><MessageSquareQuote aria-hidden="true" /><span className="icon-label" aria-hidden="true">Lyrics</span></button>
         <QueueToggle open={route.view === 'queue'} />
-        {window.squiggly && <button type="button" className="icon-button" aria-label="Mini player" title="Mini player" onClick={() => void window.squiggly!.window.toggleMini()}><PictureInPicture2 aria-hidden="true" /></button>}
         <span className="deck-set">
-          {track.source === 'navidrome' && !away && <RatingStars target="track" id={track.id} rating={track.userRating} name={track.title} className="deck-rating" />}
           <FavoriteToggle track={track} />
+          <DeckTools key={track.id} track={track} wide={wide} canRate={track.source === 'navidrome' && !away} />
         </span>
       </div>
       <DeckSlots placement="under-controls" track={track} />
       <div className="deck-foot">
         <DeckLyrics />
-        {/* The next song: compact sleeve, title, artist. Label stays screen-reader accessible. */}
-        {upNext && <p className="up-next"><span className="up-next-label">Next: </span><button type="button" className="link next-song" onClick={() => nav.go({ view: 'queue' })}>
+        {upNext && <p className="up-next"><button type="button" className="link next-song" onClick={() => nav.go({ view: 'queue' })}>
           {!upNext.coverArt || nextAsked || upNext.coverArt === track.coverArt
             ? <Cover id={upNext.coverArt} name={upNext.album || upNext.title} size={upNext.coverArt ? 600 : 80} eager /> : <span className="cover" />}
-          <span className="next-text"><span className="next-title">{splitTitle(upNext.title).main}</span>{!isStation(upNext) && upNext.artist && <span className="next-artist">{upNext.artist}</span>}</span>
+          <span className="next-text"><span className="up-next-label">Up next </span><span className="next-title">{splitTitle(upNext.title).main}</span>{!isStation(upNext) && upNext.artist && <span className="next-artist">{upNext.artist}</span>}</span>
         </button></p>}
         {!upNext && missed && <p className="up-next">Autoplay found nothing new like this song.</p>}
         {starting ? <p className="up-next" role="status">Finding songs like {starting}…</p>
           : radio && <p className="up-next">Radio from {radio.label}. <button type="button" className="link" onClick={player.stopRadio}>Stop</button></p>}
-        <SignalPath track={track} />
+        <div className="deck-output">
+          <SignalPath track={track} />
+          <Volume />
+        </div>
         <DeckSlots placement="quiet-line" track={track} />
         <SleepNote />
         {engine === 'unavailable' || engine === 'crashed' ? <EngineError /> : error && <DeckError message={error} />}
-        <DeckLinks />
+        <DeckNotices />
       </div>
     </div>
   </aside>;
 });
+
+// Keep every link in short credits. Measure the full credit even when collapsed
+// so a wider window or a font change can bring all the names back.
+function DeckArtists({ track }: { track: Track }) {
+  const row = useRef<HTMLSpanElement>(null);
+  const credit = useRef<HTMLSpanElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  const artists = track.artists;
+  useLayoutEffect(() => {
+    const box = row.current, names = credit.current;
+    if (!box || !names || !artists || artists.length < 2) return;
+    const measure = () => setOverflow(names.offsetWidth > box.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    observer.observe(names);
+    measure();
+    return () => observer.disconnect();
+  }, [artists]);
+  if (!artists || artists.length < 2) return <span className="deck-artists" title={track.artist}>
+    <Credits text={track.artist} artistId={track.artistId} />
+  </span>;
+  return <span className="deck-artists" ref={row} title={track.artist}>
+    <span className="deck-credit" ref={credit} aria-hidden={overflow || undefined}>
+      <Credits text={track.artist} artistId={track.artistId} artists={artists} />
+    </span>
+    {overflow && <>
+      <Credits text={artists[0].name} artistId={artists[0].id} />
+      <button type="button" className="link credit-more" {...menuTrigger('deck-credits')}
+        aria-label={`Show all ${artists.length} artists`}>+{artists.length - 1}</button>
+      <dialog id="deck-credits" popover={nativePopover ? 'auto' : undefined} className="deck-credits" title="" aria-label="Artists" onClick={dismissPanel}>
+        {artists.map(artist => <Credits key={artist.id} text={artist.name} artistId={artist.id} />)}
+      </dialog>
+    </>}
+  </span>;
+}
+
+// The phone sheet shows these controls inline. On desktop they open above the trigger,
+// leaving the same amount of room for the transport with and without a rating.
+function DeckTools({ track, canRate, wide }: { track: Track; canRate: boolean; wide: boolean }) {
+  const menu = useRef<HTMLDialogElement>(null);
+  if (!canRate && !window.squiggly) return null;
+  const options = <>
+    {canRate && <RatingStars target="track" id={track.id} rating={track.userRating} name={track.title} className="deck-rating" />}
+    {window.squiggly && <button type="button" className="icon-button mini-toggle" aria-label="Mini player" title="Mini player"
+      onClick={() => { closePanel(menu.current); void window.squiggly!.window.toggleMini(); }}><PictureInPicture2 aria-hidden="true" />{wide && <span>Mini player</span>}</button>}
+  </>;
+  if (!wide) return options;
+  return <>
+    <button type="button" className="icon-button deck-more" aria-label="More player controls"
+      title="More player controls" {...menuTrigger('deck-options')}><Ellipsis aria-hidden="true" /></button>
+    <dialog id="deck-options" className="deck-options" popover={nativePopover ? 'auto' : undefined} aria-label="Player controls"
+      ref={menu} onClick={event => { if (event.target === event.currentTarget) closePanel(menu.current); }}>{options}</dialog>
+  </>;
+}
 
 // Records, artists, songs, and playlists dropped on it join the end of the queue. Held over it,
 // a drag opens the queue, to be dropped between its songs.
@@ -348,10 +458,12 @@ function BetaMarker({ inPlace = false }: { inPlace?: boolean }) {
     {open && <DiagnosticsSwitch />}
   </div>;
 }
-// Opening files from this computer lives here rather than in the header, which has to leave
-// room for the window's buttons.
+
 const openFiles = async () => { const result = await window.squiggly!.openFiles(); if (!result.ok) player.showError(result.error); };
-function DeckLinks() {
+function DeckNotices() {
+  return <p className="deck-links"><UpdateLink /><BetaMarker /></p>;
+}
+function AppLinks() {
   // The browser's own connection; one the host was started with isn't the page's to drop.
   const pageConnection = usePlayer(s => s.mode === 'web' && s.connected && s.pageConnection);
   const mode = usePlayer(s => s.mode);
@@ -360,7 +472,7 @@ function DeckLinks() {
   return <p className="deck-links">
     <UpdateLink />
     <BetaMarker />
-    <button type="button" className="quiet-link commands-link" title={key ? `Commands (${key.join(' then ')})` : undefined} onClick={openPalette}>Commands</button>
+    <button type="button" className="quiet-link" title={key ? `Commands (${key.join(' then ')})` : undefined} onClick={openPalette}>Commands</button>
     <button type="button" className="quiet-link" aria-current={here === 'settings' ? 'page' : undefined} onClick={() => nav.go({ view: 'settings' })}>Settings</button>
     <button type="button" className="quiet-link" aria-current={here === 'diagnostics' ? 'page' : undefined} onClick={() => nav.go({ view: 'diagnostics' })}>Diagnostics</button>
     {mode === 'desktop' && <button type="button" className="quiet-link" onClick={() => void openFiles()}>Open files</button>}
@@ -369,10 +481,10 @@ function DeckLinks() {
 }
 // A queue saved on the server (maybe from another device), offered once when nothing plays: its
 // song sits on the deck as a playing one would, with Resume and Not now.
-function Resume({ fallback }: { fallback: ReactNode }) {
+function Resume() {
   const saved = usePlayer(s => s.resumable);
   const track = saved?.tracks[saved.currentIndex];
-  if (!saved || !track) return fallback;
+  if (!saved || !track) return null;
   const minutes = Math.floor(saved.positionSeconds / 60), seconds = Math.floor(saved.positionSeconds % 60);
   return <>
     <Cover key={track.id} id={track.coverArt} name={track.album || track.title} size={600} className="deck-cover resume-cover" eager />
@@ -456,9 +568,9 @@ function SignalPath({ track }: { track: Track }) {
       <circle className="signal-out-dot" cx="5.5" cy="33" r="4" />
     </svg>}
     <p>
-      {fileLine && <span className="signal-file">{fileLine}</span>}
+      {fileLine && <span className="signal-file" title={fileLine}>{fileLine}</span>}
       {both && <span className="sr-only">. </span>}
-      {outLine && <span className={`signal-out${notes ? ' signal-notes' : ''}`}>{outLine}</span>}
+      {outLine && <span className={`signal-out${notes ? ' signal-notes' : ''}`} title={outLine}>{outLine}</span>}
     </p>
   </div>;
 }

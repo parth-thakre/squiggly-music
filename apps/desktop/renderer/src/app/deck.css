@@ -1,0 +1,109 @@
+/* The seek bar always starts below two title lines and two credit lines.
+   Keep extension slots outside this box so their content remains accessible. */
+.deck-info {
+  --title-line: calc(29px * var(--display-size));
+  --credit-line: calc(20px * var(--text));
+  --credit-gap: 7px;
+  display: flex; flex-direction: column; justify-content: center;
+  height: calc(2 * var(--title-line) + var(--credit-gap) + 2 * var(--credit-line) + 1px);
+}
+.deck .deck-info .deck-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-height: var(--title-line); overflow-wrap: anywhere; overflow: hidden;
+}
+.deck .deck-info .deck-sub { line-height: var(--credit-line); margin-top: var(--credit-gap); }
+.deck-artists, .deck-album, .deck-station { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deck-album .link, .deck-artists > .artist-credit .link {
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.deck-artists { display: flex; align-items: center; gap: 6px; position: relative; }
+.deck-artists > .artist-credit { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.deck-credit { width: max-content; flex: none; }
+.deck-credit[aria-hidden] { position: absolute; visibility: hidden; }
+.deck-artists .link:focus-visible, .deck-album .link:focus-visible { outline-offset: -2px; }
+.deck-artists .credit-more { flex: none; color: var(--accent-text); font-weight: 600; anchor-name: --credit-more; }
+.deck-credits:is(:popover-open, [open]) {
+  display: grid; overflow: auto; max-height: 40dvh; max-width: min(300px, 90vw); padding: 5px;
+  background: var(--overlay); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 8px 26px #0004; white-space: normal;
+}
+.deck-credits .link { width: 100%; padding: 8px 12px; overflow-wrap: anywhere; border-radius: var(--radius); }
+.deck-credits .link:is(:hover,:focus-visible) { background: var(--wash); text-decoration: none; }
+@supports (right: anchor(right)) {
+  .deck-credits:popover-open {
+    position-anchor: --credit-more; margin: 0; inset: auto;
+    left: clamp(8px, anchor(left), 100vw - min(300px, 90vw) - 8px);
+    bottom: calc(anchor(top) + 6px); position-try-fallbacks: flip-block;
+  }
+}
+
+/* The playing sleeve stays square. Leave enough height below it for long credits,
+   the transport, the following song and the output, even on a short laptop. */
+@media (min-width: 761px) {
+  .deck-more { anchor-name: --deck-more; width: 34px; height: 34px; color: var(--ink); border-radius: 4px; }
+  .deck-set:has(:popover-open) .deck-more { background: var(--wash); }
+  .deck-options:is(:popover-open, [open]) {
+    display: grid; gap: 4px; padding: 6px; color: var(--ink);
+    background: var(--overlay); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 8px 26px rgb(0 0 0 / .26);
+  }
+  /* Position the controls above their trigger. Older browsers center them. */
+  @supports (right: anchor(right)) {
+    .deck-options:popover-open { position: fixed; position-anchor: --deck-more; margin: 0; inset: auto; right: anchor(right); bottom: calc(anchor(top) + 6px); }
+  }
+  .deck-options .deck-rating button { width: 32px; height: 32px; }
+  .deck-options .deck-rating svg { width: 19px; }
+  .deck-options .mini-toggle {
+    display: flex; gap: 10px; padding: 0 9px; width: 100%; border-radius: 4px; white-space: nowrap;
+    color: var(--ink); font-size: var(--t-small);
+  }
+  /* Keep the slider still when lowering the volume adds a signal note. */
+  .deck-output {
+    display: grid; grid-template-columns: 64% minmax(0, 1fr); align-items: center; gap: 10px;
+    margin-top: 15px; padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .deck-output .volume { grid-column: 2; margin: 0; gap: 7px; min-height: 36px; }
+  .deck-output .volume input { width: 100%; }
+  .deck-output .signal-path { height: 36px; }
+}
+
+@media (min-width: 761px) and (max-height: 830px) {
+  .deck-bottom { padding-block: clamp(10px, 10dvh - 55px, 15px) 12px; }
+  .deck .deck-title { font-size: calc(23px * var(--display-size)); }
+  .deck .deck-title.long { font-size: calc(21px * var(--display-size)); }
+  .deck-info { --title-line: calc(27px * var(--display-size)); --credit-line: calc(18.2px * var(--text)); --credit-gap: 5px; }
+  .deck .deck-sub { font-size: calc(14px * var(--text)); }
+  .deck .squiggle { margin-top: 10px; gap: 0; grid-template-rows: 30px auto; }
+  .deck .squiggle-rail { height: 30px; }
+  .deck .transport { margin-top: 9px; }
+  .deck .transport .play { width: 48px; height: 48px; }
+  .deck .deck-actions { margin-top: 10px; }
+  .deck-foot .up-next, .deck-output { margin-top: 10px; padding-top: 10px; }
+  .deck-foot .next-song .cover { width: 38px; height: 38px; }
+  .deck-foot .next-song .next-artist { display: none; }
+}
+
+@media (min-width: 761px) and (max-width: 1170px), (min-width: 761px) and (max-height: 700px) {
+  .deck .deck-actions { column-gap: 10px; }
+  .deck .deck-actions > .icon-button.labelled .icon-label { font-size: calc(14.5px * var(--text)); }
+}
+
+@media (max-width: 760px) {
+  .deck:not(.open) .deck-info { display: block; height: auto; }
+  .deck:not(.open) .deck-info .deck-title { display: block; line-height: 1.18; }
+  .deck:not(.open) .deck-info .deck-sub { margin: 0; line-height: 1.45; }
+  .deck.open .deck-info { --title-line: calc(32px * var(--display-size)); --credit-gap: 4px; }
+  .deck.open .deck-album .link { color: var(--soft); }
+  .deck-output { display: contents; }
+  .deck-foot .up-next-label { font-weight: 400; color: var(--soft); }
+}
+
+@media (max-width: 760px) and (max-height: 520px) {
+  .deck.open .deck-info { --title-line: calc(23px * var(--display-size)); --credit-line: calc(17px * var(--text)); }
+}
+
+@media (max-width: 370px) {
+  .deck.open .deck-actions .icon-label { display: none; }
+  .deck.open .deck-actions .icon-button.labelled { width: 38px; padding: 0; justify-content: center; }
+}

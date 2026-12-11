@@ -1,46 +1,63 @@
-// Squiggly's site. Plays the clips while they're on screen, fills the download links from the
-// latest GitHub release (the only request this page makes), and puts the visitor's platform first.
+// The public gallery uses only recordings of Navidrome’s demo library.
 (function () {
   "use strict";
 
   var doc = document;
+  var gallery = doc.getElementById("gallery");
+  var screen = gallery.querySelector(".screen");
+  var image = screen.querySelector("img");
+  var sleeves = gallery.querySelectorAll(".sleeves a");
+  var index = 0;
+  sleeves[0].dataset.description = image.alt;
 
-  /* ---------- Clips ---------- */
+  // Without JavaScript the four sleeves still link to the full-size screenshots.
+  function show(next) {
+    index = (next + sleeves.length) % sleeves.length;
+    var selected = sleeves[index];
+    var name = selected.getAttribute("aria-label");
+    sleeves.forEach(function (link) { link.removeAttribute("aria-current"); });
+    selected.setAttribute("aria-current", "true");
+    gallery.closest(".showcase").dataset.view = name;
+    image.src = screen.href = selected.href;
+    image.alt = selected.dataset.description;
+    screen.setAttribute("aria-label", "Enlarge " + name + " screenshot");
+    gallery.querySelector('[role="status"]').textContent = image.alt;
+  }
 
-  // Each clip plays only while it's on screen, and not at all for someone who asked for less
-  // motion: they keep the poster, a still of the clip's first frame. A click pauses a clip, and
-  // another plays it again. The page has no autoplay attribute: it would download every clip as
-  // the page opens, and start them before this script could stop them. preload="none" means a
-  // clip downloads only when it first comes into view.
-  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
-  var clips = doc.querySelectorAll("video");
-  function play(video) {
-    var p = video.play();
-    if (p && typeof p.catch === "function") p.catch(function () { /* the poster stays */ });
-  }
-  for (var c = 0; c < clips.length; c++) {
-    clips[c].addEventListener("click", function () {
-      var video = this;
-      video.userPaused = !video.paused;
-      if (video.userPaused) video.pause(); else if (!(still && still.matches)) play(video);
+  sleeves.forEach(function (link, i) {
+    link.addEventListener("click", function (event) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      show(i);
     });
-  }
-  if ("IntersectionObserver" in window) {
-    var seen = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        var video = entry.target;
-        if (entry.isIntersecting && !(still && still.matches) && !video.userPaused) play(video);
-        else video.pause();
-      });
-    }, { threshold: 0.25 });
-    for (var v = 0; v < clips.length; v++) seen.observe(clips[v]);
-    if (still && still.addEventListener) still.addEventListener("change", function () {
-      for (var i = 0; i < clips.length; i++) {
-        if (still.matches) clips[i].pause();
-        else { seen.unobserve(clips[i]); seen.observe(clips[i]); }
-      }
+  });
+  gallery.querySelectorAll("button").forEach(function (button) {
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      show(index + (button.classList.contains("prev") ? -1 : 1));
     });
-  }
+  });
+  gallery.addEventListener("keydown", function (event) {
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    show(index + (event.key === "ArrowLeft" ? -1 : 1));
+    if (event.target.closest(".sleeves")) sleeves[index].focus();
+  });
+
+  var start;
+  screen.addEventListener("touchstart", function (event) {
+    start = event.touches.length === 1 ? event.touches[0] : null;
+  }, { passive: true });
+  screen.addEventListener("touchend", function (event) {
+    if (!start) return;
+    var dx = event.changedTouches[0].clientX - start.clientX;
+    var dy = event.changedTouches[0].clientY - start.clientY;
+    if (Math.abs(dx) > Math.max(40, Math.abs(dy))) {
+      if (event.cancelable) event.preventDefault();
+      show(index + (dx < 0 ? 1 : -1));
+    }
+  });
 
   /* ---------- Downloads ---------- */
 
