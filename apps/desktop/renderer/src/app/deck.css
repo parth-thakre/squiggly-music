@@ -41,7 +41,7 @@
    the transport, the following song and the output, even on a short laptop. */
 @media (min-width: 761px) {
   .deck-more { anchor-name: --deck-more; width: 34px; height: 34px; color: var(--ink); border-radius: 4px; }
-  .deck-set:has(:popover-open) .deck-more { background: var(--wash); }
+  .deck-set:has(.deck-options:is(:popover-open, [open])) .deck-more { background: var(--wash); }
   .deck-options:is(:popover-open, [open]) {
     display: grid; gap: 4px; padding: 6px; color: var(--ink);
     background: var(--overlay); border: 1px solid var(--line); border-radius: var(--radius);

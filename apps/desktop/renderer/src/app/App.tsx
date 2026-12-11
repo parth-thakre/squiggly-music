@@ -1,7 +1,7 @@
 import { ChevronLeft, Ellipsis, ListMusic, MessageSquareQuote, PictureInPicture2, Search as SearchIcon, Settings2, X } from 'lucide-react';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type MouseEvent } from 'react';
 import type { Connection, Track } from '../../../../../packages/core/contracts';
-import { current, currentEntry, optimisticVolume, outputDescription, player, usePlayer } from './player';
+import { current, currentEntry, optimisticVolume, outputDescription, player, showResume, usePlayer } from './player';
 import { nav, useCanGoBack, useRoute, type Route } from './route';
 import { DeckLyrics, Lyrics } from './lyrics';
 import { ContextMenu, onMenuError, openMenu } from './menu';
@@ -160,7 +160,8 @@ const Bar = memo(function Bar() {
     {query && <button type="button" className="search-clear" aria-label="Clear search" title="Clear search"
       onMouseDown={event => event.preventDefault()} onClick={() => {
         clearTimeout(timer.current); dropFocusRequest();
-        setQuery(''); search('');
+        setQuery('');
+        if (route.view === 'search') search('');
       }}><X aria-hidden="true" /></button>}
     </div>
     <AppMenu />
@@ -198,7 +199,8 @@ function AppMenu() {
     <button type="button" className="app-menu-button icon-button" aria-label="App menu" title="App menu" {...menuTrigger('app-menu')}>
       <Settings2 aria-hidden="true" />
     </button>
-    <dialog id="app-menu" className="app-menu" ref={menu} popover={nativePopover ? 'auto' : undefined} aria-label="App menu" onClick={dismissPanel}>
+    {/* Restore focus to the trigger before Commands remembers where to return. */}
+    <dialog id="app-menu" className="app-menu" ref={menu} popover={nativePopover ? 'auto' : undefined} aria-label="App menu" onClickCapture={dismissPanel}>
       <AppLinks />
     </dialog>
   </>;
@@ -265,7 +267,7 @@ const Deck = memo(function Deck() {
   const engine = usePlayer(s => s.engine);
   const radio = usePlayer(s => s.radio);
   const starting = usePlayer(s => s.radioStarting);
-  const canResume = usePlayer(s => !!s.resumable?.tracks[s.resumable.currentIndex]);
+  const canResume = usePlayer(showResume);
   // Autoplay asked about the last song, playing now, and found nothing new to follow it.
   const autoplayOn = useSettings().autoplay;
   const missed = usePlayer(s => s.index === s.queue.length - 1 && s.autoplay.missed !== null && s.autoplay.missed === s.entryIds[s.index]) && autoplayOn;
@@ -285,7 +287,7 @@ const Deck = memo(function Deck() {
   // release notices visible in a small strip when the library has the full width.
   if (!track) {
     const problem = engine === 'unavailable' || engine === 'crashed' ? <EngineError /> : error && <DeckError message={error} />;
-    if (canResume && !starting) return <aside className="deck deck-idle" aria-label="Now playing">
+    if (canResume) return <aside className="deck deck-idle" aria-label="Now playing">
       <Resume />
       {problem}
       <DeckNotices />
@@ -400,7 +402,7 @@ function DeckArtists({ track }: { track: Track }) {
       <button type="button" className="link credit-more" {...menuTrigger('deck-credits')}
         aria-label={`Show all ${artists.length} artists`}>+{artists.length - 1}</button>
       <dialog id="deck-credits" popover={nativePopover ? 'auto' : undefined} className="deck-credits" title="" aria-label="Artists" onClick={dismissPanel}>
-        {artists.map(artist => <Credits key={artist.id} text={artist.name} artistId={artist.id} />)}
+        {artists.map((artist, i) => <Credits key={`${artist.id}-${i}`} text={artist.name} artistId={artist.id} />)}
       </dialog>
     </>}
   </span>;

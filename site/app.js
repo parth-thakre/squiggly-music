@@ -47,12 +47,15 @@
 
   var start;
   screen.addEventListener("touchstart", function (event) {
-    start = event.touches.length === 1 ? event.touches[0] : null;
+    var touch = event.touches[0];
+    start = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
   }, { passive: true });
+  screen.addEventListener("touchcancel", function () { start = null; });
   screen.addEventListener("touchend", function (event) {
     if (!start) return;
-    var dx = event.changedTouches[0].clientX - start.clientX;
-    var dy = event.changedTouches[0].clientY - start.clientY;
+    var dx = event.changedTouches[0].clientX - start.x;
+    var dy = event.changedTouches[0].clientY - start.y;
+    start = null;
     if (Math.abs(dx) > Math.max(40, Math.abs(dy))) {
       if (event.cancelable) event.preventDefault();
       show(index + (dx < 0 ? 1 : -1));

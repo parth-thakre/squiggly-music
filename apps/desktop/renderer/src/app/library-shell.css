@@ -2,7 +2,7 @@
    the current sleeve colours and sits below the system window buttons. */
 .bar .app-menu-button { anchor-name: --app-menu; margin-left: 12px; border-radius: var(--radius); }
 .app-menu-button svg { width: 21px; height: 21px; }
-.bar:has(.app-menu:popover-open) .app-menu-button { background: var(--wash); color: var(--ink); }
+.bar:has(.app-menu:is(:popover-open, [open])) .app-menu-button { background: var(--wash); color: var(--ink); }
 .app-menu:popover-open { display: block; }
 .app-menu {
   position: fixed; margin: 0; inset: calc(56px + env(safe-area-inset-top)) var(--edge-right) auto auto;
@@ -20,6 +20,7 @@
 .app-menu .quiet-link:is(:hover,:focus-visible) { text-decoration: none; background: var(--wash); }
 .bar .wordmark .mark { color: var(--accent); }
 .bar .bar-top > .search-field {
+  -webkit-app-region: no-drag;
   padding: 0 12px; border-radius: var(--radius); border: 1px solid transparent; background: var(--wash);
 }
 .bar .bar-top > .search-field:focus-within { border-color: var(--line-strong); }

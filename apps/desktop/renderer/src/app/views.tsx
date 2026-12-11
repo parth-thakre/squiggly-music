@@ -7,7 +7,7 @@ import { sinkSentence } from '../../../../../packages/core/sinks';
 import { addedRuns } from '../../../../../packages/core/autoplay';
 import { api, drop, load, onInvalidate, onLibraryReset, playlistEditor, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
 import { buildMixes, knownDecades, libraryDecades, mixById, mixTracks, type Mix } from './mixes';
-import { current, outputDescription, player, playRequests, usePlayer } from './player';
+import { current, outputDescription, player, playRequests, showResume, usePlayer } from './player';
 import { isStarred, setStarred, useFavoritesVersion } from './favorites';
 import { createPlaylist, openMenu, playTarget, tracksOf } from './menu';
 import { showNowPlaying } from './nowPlaying';
@@ -1664,7 +1664,7 @@ function HomeLead({ album, reason }: { album: Album; reason: string }) {
   const [busy, setBusy] = useState(false);
   const title = splitTitle(album.name);
   const colors = useActiveTheme().tokens.colors;
-  const idle = usePlayer(s => !current(s) && !s.resumable);
+  const idle = usePlayer(s => !current(s) && !showResume(s));
   const palette = usePalette(idle && colors === 'cover' ? album.coverArt : null);
   const facts = [album.year, album.songCount ? plural(album.songCount, 'song') : null, album.duration ? length(album.duration) : null].filter(Boolean).join(' · ');
   const open = (event: ReactMouseEvent<HTMLElement>) => { travel(album.id, sleeveRef.current ?? event.currentTarget); nav.go({ view: 'album', id: album.id }); };
