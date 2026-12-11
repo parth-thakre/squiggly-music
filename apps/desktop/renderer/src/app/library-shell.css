@@ -1,0 +1,68 @@
+/* App actions are available even when the player is empty. The popover inherits
+   the current sleeve colours and sits below the system window buttons. */
+.bar .app-menu-button { anchor-name: --app-menu; margin-left: 12px; border-radius: var(--radius); }
+.app-menu-button svg { width: 21px; height: 21px; }
+.bar:has(.app-menu:is(:popover-open, [open])) .app-menu-button { background: var(--wash); color: var(--ink); }
+.app-menu:popover-open { display: block; }
+.app-menu {
+  position: fixed; margin: 0; inset: calc(56px + env(safe-area-inset-top)) var(--edge-right) auto auto;
+  padding: 6px; max-height: calc(100dvh - 90px); border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 4px); background: var(--overlay); color: var(--ink);
+  box-shadow: 0 14px 40px #0004; -webkit-app-region: no-drag;
+}
+@supports (right: anchor(right)) {
+  .bar .app-menu { position-anchor: --app-menu; top: calc(anchor(bottom) + 5px); right: anchor(right); }
+}
+.app-menu .deck-links { display: grid; margin: 0; padding: 0; border: 0; gap: 0; min-width: 186px; }
+.app-menu .deck-links .quiet-link {
+  display: block; text-align: left; color: inherit; padding: 9px 14px; font-size: var(--t-body); border-radius: var(--radius);
+}
+.app-menu .quiet-link:is(:hover,:focus-visible) { text-decoration: none; background: var(--wash); }
+.bar .wordmark .mark { color: var(--accent); }
+.bar .bar-top > .search-field {
+  -webkit-app-region: no-drag;
+  padding: 0 12px; border-radius: var(--radius); border: 1px solid transparent; background: var(--wash);
+}
+.bar .bar-top > .search-field:focus-within { border-color: var(--line-strong); }
+.bar .sections button[aria-current]::after { background: var(--accent); }
+
+/* A short notice never needs a full-height player column. */
+.idle-status {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px;
+  background: var(--deck); color: var(--soft); padding: 8px var(--edge); font-size: var(--t-small);
+}
+.idle-status:empty, .room .deck .deck-links:empty { display: none; }
+.idle-status :is(.quiet-link, .deck-error) { display: block; margin: 0; padding: 0; }
+@media (min-width: 761px) {
+  .room:has(> .idle-status) { grid-template-columns: 0 minmax(0, 1fr); }
+  .room:has(> .idle-status:not(:empty)) { grid-template-rows: auto auto minmax(0, 1fr); }
+  .idle-status { grid-column: 2; grid-row: 2; }
+  .idle-status:not(:empty) + .page { grid-row: 3; }
+  /* Measure the space left by the sleeve and the system window controls. */
+  @container library-bar (max-width: 850px) {
+    .bar .sections { order: 3; flex-basis: 100%; margin-right: 0; }
+  }
+  @container library-bar (max-width: 500px) {
+    .bar .wordmark { font-size: 0; gap: 0; margin-right: 18px; }
+    .bar .sections button { font-size: calc(14px * var(--text)); }
+  }
+}
+@media (max-width: 760px) {
+  .bar .app-menu-button { width: 42px; height: 42px; margin: 0 -6px 0 auto; }
+  .bar .back ~ .app-menu-button { margin-left: 0; }
+  .app-menu { right: 14px; }
+  .app-menu .deck-links .quiet-link { min-height: 44px; }
+  .idle-status { grid-row: 3; padding: 8px 18px; }
+  .sections button[aria-current] { text-decoration: underline 2px var(--accent); text-underline-offset: 6px; }
+}
+
+.bar .search-clear {
+  display: grid; place-items: center; align-self: stretch; width: 36px; margin-right: -10px;
+  padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--soft);
+}
+.bar .search-clear:is(:hover, :focus-visible) { background: var(--wash); color: var(--ink); }
+.search-tabs { margin: 0 0 24px; }
+@media (max-width: 760px) {
+  .search-tabs { gap: 4px; margin-bottom: 18px; }
+  .search-tabs button { padding-inline: clamp(8px, 3vw, 14px); }
+}

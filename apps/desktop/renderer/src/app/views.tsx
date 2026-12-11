@@ -7,7 +7,7 @@ import { sinkSentence } from '../../../../../packages/core/sinks';
 import { addedRuns } from '../../../../../packages/core/autoplay';
 import { api, drop, load, onInvalidate, onLibraryReset, playlistEditor, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
 import { buildMixes, knownDecades, libraryDecades, mixById, mixTracks, type Mix } from './mixes';
-import { current, outputDescription, player, playRequests, usePlayer } from './player';
+import { current, outputDescription, player, playRequests, showResume, usePlayer } from './player';
 import { isStarred, setStarred, useFavoritesVersion } from './favorites';
 import { createPlaylist, openMenu, playTarget, tracksOf } from './menu';
 import { showNowPlaying } from './nowPlaying';
@@ -20,15 +20,16 @@ import { PLAY_COUNTS_AT, type PlayCountsAt } from '../../../../../packages/core/
 import { STREAM_QUALITIES, type StreamQuality } from '../../../../../packages/core/streamQuality';
 import { Lyrics } from './lyrics';
 import { discPlaces, TrackTable, type Mover, type TrackGroup } from './TrackTable';
-import { Cover, Glyph, kHz, length, plural, shuffled, splitTitle, Status, Wave } from './ui';
+import { Cover, usePalette, Glyph, kHz, length, plural, shuffled, splitTitle, Status, Wave } from './ui';
 import { KeySettings } from './commands/KeySettings';
 import { ExtensionsSettings } from './extensions';
 import { ExtensionSections } from './extensions';
+import { useActiveTheme } from './theme';
 import { ThemeSettings } from './theme/ThemeSettings';
 import { RatingStars, ratingOf } from './ratings';
 import { invalidate } from './library';
 import type { MouseEvent as ReactMouseEvent } from 'react';
-import { List, MoreHorizontal, Plus, Radio as RadioIcon, Shuffle as ShuffleIcon } from 'lucide-react';
+import { ChevronRight, List, MoreHorizontal, Plus, Radio as RadioIcon, Shuffle as ShuffleIcon } from 'lucide-react';
 import type { SearchOptions, SearchResults } from '../../../../../packages/core/contracts';
 import { clearSearches, dropFocusRequest, focusWaiting, onFocusFirstResult, rememberSearch, useRecentSearches } from './searches';
 import { exportM3u } from './exports';
@@ -224,9 +225,9 @@ export function Records() {
     {albums.items.length ? (yearGroups ? <div className="crate">
       {yearGroups.map((group, idx) => <section key={`${group.year ?? 'undated'}-${idx}`} className="crate-year" aria-label={group.year ? String(group.year) : 'Undated'}>
         {group.year && <h2 className="crate-year-name">{group.year}</h2>}
-        <AlbumGrid albums={group.albums} cols={5} />
+        <AlbumGrid albums={group.albums} />
       </section>)}
-    </div> : <AlbumGrid albums={albums.items} cols={5} />) : albums.done
+    </div> : <AlbumGrid albums={albums.items} />) : albums.done
       ? <Status>{decade !== null ? `No records from the ${decade}s.`
         : type === 'frequent' || type === 'recent' ? 'Nothing played yet.'
         : type === 'highest' ? 'Nothing rated yet.' : 'No records on this server yet.'}</Status>
@@ -267,10 +268,8 @@ export function AlbumGrid({ albums, cols, sub = 'artist', wideSingle = false }: 
       const item = element.querySelector('li');
       if (!item) return;
       const columns = Math.max(1, style.gridTemplateColumns.split(' ').filter(Boolean).length);
-      // Windowed captions keep room for every line they could have (editorial.css), so the rows
-      // are one height; the tallest rendered stands in for all of them.
-      const tallest = Math.max(...[...element.children].map(li => li.getBoundingClientRect().height));
-      const stride = tallest + (parseFloat(style.rowGap) || 0);
+      // The grid reserves the same space below each cover, even when the title fits on one line.
+      const stride = item.getBoundingClientRect().height + (parseFloat(style.rowGap) || 0);
       setShape(s => s && s.columns === columns && Math.abs(s.stride - stride) < .5 ? s : (lastGrid = { columns, stride }));
     };
     measure();
@@ -281,7 +280,11 @@ export function AlbumGrid({ albums, cols, sub = 'artist', wideSingle = false }: 
   const active = windowed ? shape : null;
   const rows = active ? Math.ceil(albums.length / active.columns) : 0;
   const offsets = useMemo(() => active ? Array.from({ length: rows + 1 }, (_, i) => i * active.stride) : [0], [active, rows]);
-  const [first, last] = useVisibleRows(list, offsets);
+  // Keep one real row in offscreen groups so resizing can still measure them and the grid
+  // always contributes exactly rows - 1 gaps, including when returning deep in a decade.
+  const [start, end] = useVisibleRows(list, offsets);
+  const first = Math.min(start, Math.max(0, rows - 1));
+  const last = Math.max(first + 1, end);
   const shown = active ? albums.slice(first * active.columns, last * active.columns) : windowed ? albums.slice(0, WINDOWED) : albums;
   const drags = canDrag();
   const wide = wideSingle && albums.length === 1;
@@ -289,14 +292,14 @@ export function AlbumGrid({ albums, cols, sub = 'artist', wideSingle = false }: 
     ...(cols ? { '--cols': cols } as CSSProperties : {}),
     ...(active ? { paddingTop: first * active.stride, paddingBottom: (rows - last) * active.stride } : {}),
   };
-  return <ul ref={list} className={`grid${cols ? ' shelf-cols' : ''}${wide ? ' shelf-wide-one' : ''}${windowed ? ' windowed' : ''}`} style={Object.keys(style).length ? style : undefined}>
-    {shown.map(album => <AlbumCard key={album.id} album={album} sub={sub} wide={wide} drags={drags}
+  return <ul ref={list} className={`grid${cols ? ' shelf-cols' : ' album-grid'}${wide ? ' shelf-wide-one' : ''}${windowed ? ' windowed' : ''}`} style={Object.keys(style).length ? style : undefined}>
+    {shown.map(album => <AlbumCard key={album.id} album={album} sub={sub} wide={wide} drags={drags} shelf={!!cols}
       isNow={album.id === nowAlbum} playing={album.id === nowAlbum && playing} morphing={album.id === morph.id} />)}
   </ul>;
 }
 
-const AlbumCard = memo(function AlbumCard({ album, sub, wide, drags, isNow, playing, morphing }: {
-  album: Album; sub: 'artist' | 'year'; wide: boolean; drags: boolean; isNow: boolean; playing: boolean; morphing: boolean;
+const AlbumCard = memo(function AlbumCard({ album, sub, wide, drags, shelf, isNow, playing, morphing }: {
+  album: Album; sub: 'artist' | 'year'; wide: boolean; drags: boolean; shelf: boolean; isNow: boolean; playing: boolean; morphing: boolean;
 }) {
   const title = splitTitle(album.name);
   return <li className={`playable${wide ? ' sleeve-wide' : ''}`}>
@@ -306,8 +309,8 @@ const AlbumCard = memo(function AlbumCard({ album, sub, wide, drags, isNow, play
       draggable={drags} onDragStart={event => startDrag(event, { kind: 'album', album })}>
       <Cover id={album.coverArt} name={album.name} size={300} className={morphing ? 'morph' : undefined} />
       <span className="sleeve-words">
-        <span className="grid-name">{isNow && <Wave playing={playing} />}<span>{title.main}</span></span>
-        {title.extra && <span className="grid-tail">{title.extra}</span>}
+        <span className="grid-name" title={album.name}>{isNow && <Wave playing={playing} />}<span>{title.main}{!shelf && title.extra && <span className="grid-edition"> {title.extra}</span>}</span></span>
+        {shelf && title.extra && <span className="grid-tail">{title.extra}</span>}
         {sub === 'year' && album.year ? <span className="grid-sub grid-year">{album.year}</span> : null}
         {wide && <span className="grid-sub">{[sub === 'year' ? null : album.year, album.songCount ? plural(album.songCount, 'song') : null].filter(Boolean).join(', ')}</span>}
       </span>
@@ -707,7 +710,7 @@ export function ArtistPage({ id }: { id: string }) {
           <SquiggleRule seed={`${artist.name} records`} className="artist-break" />
           <ArtistDiscography albums={albums} />
         </>}
-        {appearsOn && <section className="shelf-section"><h2>Appears on</h2><AlbumGrid albums={appearsOn.albums} cols={5} /></section>}
+        {appearsOn && <section className="shelf-section"><h2>Appears on</h2><AlbumGrid albums={appearsOn.albums} /></section>}
         {info?.ok && info.value.similar.length > 0 && <SimilarArtists artists={info.value.similar} />}
       </>}
     </div>;
@@ -1121,6 +1124,8 @@ export function Queue() {
   const away = usePlayer(s => s.reach.away);
   const settings = useSettings();
   const [saved, setSaved] = useState<string | null>(null);
+  const connected = usePlayer(s => s.connected);
+  const [saving, setSaving] = useState(false);
   const [showPlayed, setShowPlayed] = useState(false);
   const mover = useRef<Mover | null>(null);
   const foldable = index > 0 && queue.length <= QUEUE_FOLD_LIMIT;
@@ -1184,6 +1189,7 @@ export function Queue() {
   const drop = useDropTarget(payload => void dropOnQueue(payload));
   const area = `drop-area queue-page${drop.over ? ' drop-over' : ''}`;
   if (!queue.length) return <div className={area} {...drop.handlers}><h1 className="sr-only">Queue</h1><Status>Nothing queued.</Status></div>;
+  const serverTracks = connected && !away ? queue.filter(t => t.source === 'navidrome') : [];
   const upcoming = queue.length - index - 1;
   const upcomingSeconds = queue.slice(index + 1).reduce((sum, t) => sum + (t.duration ?? 0), 0);
   const repeats = repeat === 'all' ? 'the queue repeats' : repeat === 'one' ? 'this song repeats' : null;
@@ -1222,12 +1228,14 @@ export function Queue() {
         {offer && <>{' '}<button type="button" className="link" onClick={() => void updateSettings({ autoplay: true })}>Keep playing similar songs</button></>}
       </p>
       <div className="actions">
-        <button type="button" className="text-button" onClick={async () => {
+        {serverTracks.length > 0 && <button type="button" className="text-button" disabled={saving} aria-busy={saving} onClick={async () => {
+          setSaving(true); setSaved(null);
           const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-          setSaved(await createPlaylist(`Queue, ${date}`, queue.filter(t => t.source === 'navidrome').map(t => t.id)));
-        }}>Save as playlist</button>
+          try { setSaved(await createPlaylist(`Queue, ${date}`, serverTracks.map(t => t.id))); }
+          finally { setSaving(false); }
+        }}>{serverTracks.length === queue.length ? 'Save as playlist' : 'Save server songs as playlist'}</button>}
         {foldable && <button type="button" className="text-button" aria-expanded={showPlayed} onClick={() => setShowPlayed(v => !v)}>{showPlayed ? 'Hide played' : `Show played`}</button>}
-        <button type="button" className="text-button quiet clear-queue" disabled={upcoming < 1} onClick={() => void player.clear()}>Clear</button>
+        <button type="button" className="text-button quiet clear-queue" disabled={upcoming < 1} onClick={() => void player.clear()}>Clear up next</button>
       </div>
     </div>
     {saved && <p className="note" role="alert">{saved}</p>}
@@ -1579,8 +1587,7 @@ export function GenrePage({ name }: { name: string }) {
 
 // Home ---------------------------------------------------------------------------------------------
 // The inside of the sleeve: the record played last (or newest when nothing has been played yet) to
-// pick up again, then a 58/42 split for Most played (numbered ranking) and Played lately (two
-// sleeves across), followed by a hand-drawn squiggle rule, New arrivals, Your mixes, and Elsewhere.
+// pick up again, then recent sleeves and a short ranking. Both headings open the full lists.
 const SHELF = 12;
 export function Home() {
   const recent = useKept(`albums:recent:0:${SHELF}`, from => from.albums('recent', 0, SHELF));
@@ -1616,23 +1623,23 @@ export function Home() {
 
   return <div className="home-page">
     <h1 className="sr-only">Home</h1>
-    {lead && <HomeLead album={lead} reason={leadFromRecent ? 'played last' : 'new arrival'} />}
+    {lead && <HomeLead album={lead} reason={leadFromRecent ? 'Last played' : 'New arrival'} />}
     {(showMost || showLately) && <div className={`home-lower${showMost && showLately ? '' : ' single'}`}>
-      {showMost && <section className="home-most" aria-labelledby="home-frequent" aria-busy={!frequent || undefined}>
-        <div className="heading">
-          <h2 id="home-frequent"><button type="button" className="heading-link" onClick={() => nav.go({ view: 'records', sort: 'frequent' })}>Most played</button></h2>
-        </div>
-        {!frequent ? <p className="status loading">Gathering your most played</p>
-          : !frequent.ok ? <Status>{frequent.error}</Status>
-          : <HomeRanks albums={frequentList.slice(0, 12)} />}
-      </section>}
       {showLately && <section className="home-lately" aria-labelledby="home-recent" aria-busy={!recent || undefined}>
         <div className="heading">
           <h2 id="home-recent"><button type="button" className="heading-link" onClick={() => nav.go({ view: 'records', sort: 'recent' })}>Played lately</button></h2>
         </div>
         {!recent ? <p className="status loading">Checking what you played lately</p>
           : !recent.ok ? <Status>{recent.error}</Status>
-          : <AlbumGrid albums={lately} cols={2} />}
+          : <AlbumGrid albums={lately} cols={3} />}
+      </section>}
+      {showMost && <section className="home-most" aria-labelledby="home-frequent" aria-busy={!frequent || undefined}>
+        <div className="heading">
+          <h2 id="home-frequent"><button type="button" className="heading-link" onClick={() => nav.go({ view: 'records', sort: 'frequent' })}>Most played</button></h2>
+        </div>
+        {!frequent ? <p className="status loading">Gathering your most played</p>
+          : !frequent.ok ? <Status>{frequent.error}</Status>
+          : <HomeRanks albums={frequentList.slice(0, 8)} />}
       </section>}
     </div>}
     {(!newest || !newest.ok || arrivals.length > 0) && <>
@@ -1656,12 +1663,17 @@ function HomeLead({ album, reason }: { album: Album; reason: string }) {
   const sleeveRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const title = splitTitle(album.name);
-  const facts = [album.year, album.songCount ? plural(album.songCount, 'song') : null, album.duration ? length(album.duration) : null, reason].filter(Boolean).join(', ');
-  const open = (event: ReactMouseEvent<HTMLElement>) => { travel(album.id, event.currentTarget); nav.go({ view: 'album', id: album.id }); };
+  const colors = useActiveTheme().tokens.colors;
+  const idle = usePlayer(s => !current(s) && !showResume(s));
+  const palette = usePalette(idle && colors === 'cover' ? album.coverArt : null);
+  const facts = [album.year, album.songCount ? plural(album.songCount, 'song') : null, album.duration ? length(album.duration) : null].filter(Boolean).join(' · ');
+  const open = (event: ReactMouseEvent<HTMLElement>) => { travel(album.id, sleeveRef.current ?? event.currentTarget); nav.go({ view: 'album', id: album.id }); };
   const play = async () => { setBusy(true); try { await playTarget({ kind: 'album', album }); } finally { setBusy(false); } };
-  return <div className="home-lead">
+  const tint = idle && colors === 'cover' ? { '--lead-ground': palette.ground, '--lead-ink': palette.ink, '--lead-accent': palette.accentText } as CSSProperties : undefined;
+  return <div className="home-lead" style={tint}>
     <header ref={firstRef} className="home-first">
-      <FitTitle level={2} sizes={[88]} wrapped={[88, 78, 68, 60, 52, 46, 40]} maxLines={3}
+      <div className="home-reason"><SquiggleRule seed={album.id} width={38} pace={6} amp={4} />{reason}</div>
+      <FitTitle level={2} sizes={[84, 72]} wrapped={[76, 68, 60, 52, 46, 40, 34]} maxLines={3}
         maxHeightOf={() => ({ box: firstRef.current, limit: sleeveRef.current })} title={title.main}>
         <button type="button" className="heading-link" data-warm={`album:${album.id}`} onClick={open}>{title.main}</button>
       </FitTitle>
@@ -1674,6 +1686,7 @@ function HomeLead({ album, reason }: { album: Album; reason: string }) {
         <button type="button" className="play-action" disabled={busy} aria-label={`Play ${title.main}`} onClick={() => void play()}>
           <span className="disc"><Glyph kind="play" /></span><span className="action-label">Play</span>
         </button>
+        <button type="button" className="text-button home-tracks" data-warm={`album:${album.id}`} onClick={open}>View tracks <ChevronRight aria-hidden="true" /></button>
       </div>
     </header>
     <div ref={sleeveRef} className="home-sleeve">
@@ -1823,16 +1836,14 @@ export function Search({ query, type }: { query: string; type?: SearchType }) {
   // Opening or playing something a search found makes it one worth remembering.
   const used = (event: ReactMouseEvent) => { if ((event.target as Element).closest('button, a')) rememberSearch(text); };
   if (!text) return <>
-    <Head title="Search" />
-    <Status>Type an artist, record, or song.</Status>
+    <h1 className="sr-only">Search</h1>
     <RecentSearches type={kind} />
   </>;
   return <>
-    <Head title={`“${text}”`}>
-      <div className="choices" role="group" aria-label="Show">
-        {searchTabs.map(tab => <button key={tab.label} type="button" aria-pressed={tab.type === kind} onClick={() => showSearch(query, tab.type)}>{tab.label}</button>)}
-      </div>
-    </Head>
+    <h1 className="sr-only">Search results for “{text}”</h1>
+    <div className="choices search-tabs" role="group" aria-label="Show">
+      {searchTabs.map(tab => <button key={tab.label} type="button" aria-pressed={tab.type === kind} onClick={() => showSearch(query, tab.type)}>{tab.label}</button>)}
+    </div>
     <div ref={results} className="search-results" onClickCapture={used} onContextMenuCapture={used}>
       {kind === 'songs' ? <SearchPages<Track> key={`songs:${text.toLowerCase()}`} query={text} type="songs" pick={found => found.tracks} none="No songs match">
         {tracks => <TrackTable tracks={tracks} showAlbum />}</SearchPages>
@@ -1886,7 +1897,7 @@ function SearchPages<T extends { id: string }>({ query, type, pick, none, childr
 // Recent searches, under the empty field. Choosing one searches it again, on the tab last shown.
 function RecentSearches({ type }: { type: SearchType | undefined }) {
   const recent = useRecentSearches();
-  if (!recent.length) return null;
+  if (!recent.length) return <Status>Type an artist, record, or song.</Status>;
   return <section className="shelf-section" aria-labelledby="recent-searches">
     <div className="section-head">
       <h2 id="recent-searches">Recent searches</h2>

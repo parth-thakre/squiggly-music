@@ -151,6 +151,7 @@ export function usePlayer<T>(select: (s: PlayerState) => T): T {
   return useSyncExternalStore(subscribe, () => select(state));
 }
 export const current = (s: PlayerState) => s.queue[s.index] as Track | undefined;
+export const showResume = (s: PlayerState) => !s.radioStarting && !!s.resumable?.tracks[s.resumable.currentIndex];
 export const currentEntry = (s: PlayerState) => s.entryIds[s.index] as string | undefined;
 // The position right now, not as of the last report. The browser asks its audio element; the
 // desktop counts forward from the engine's last report (every 250 ms), at most one second ahead.

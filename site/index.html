@@ -3,16 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-N9v3EnPaUyp6HvI/g75KoK11mUw7quk1fPSwEhREnaU='; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Squiggly — a music player for Navidrome</title>
   <meta name="description" content="Squiggly plays your own music from Navidrome. It asks the server for the original files, plays them through libmpv, and leaves the signal alone. Open source, for Windows, macOS, and Linux, with a browser version for phones and an Android beta.">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#d6c7a6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1d1913" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d0d1d">
   <meta property="og:title" content="Squiggly — a music player for Navidrome">
   <meta property="og:description" content="Plays your own music from Navidrome through libmpv and leaves the signal alone. Open source, for Windows, macOS, and Linux.">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="https://squiggly.psthl.com/demo-poster.webp">
+  <meta property="og:image" content="https://squiggly.psthl.com/desktop-records.webp">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="icon" href="favicon.png" type="image/png" sizes="32x32">
@@ -20,185 +19,69 @@
   <link rel="preload" href="fonts/young-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="fonts/familjen-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <!-- The Content-Security-Policy above allows this script by its SHA-256. Change one, change the other. -->
-  <script>document.documentElement.className = "js";</script>
   <script src="app.js" defer></script>
 </head>
-<body>
-  <a class="skip" href="#main">Skip to content</a>
-  <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+<body id="top">
+  <a class="skip" href="#gallery">Skip to screenshots</a>
+  <svg width="0" height="0" class="sprite" aria-hidden="true">
     <symbol id="mark" viewBox="79 170 355 172">
       <path d="M96 256l2.8-5.7 2.9-5.7 2.8-5.4 2.8-5.2 2.9-4.8 2.8-4.3 2.8-3.8 2.9-3.2 2.8-2.6 2.8-1.8 2.9-1.1 2.8-.4 2.8.4 2.9 1.1 2.8 1.8 2.8 2.6 2.9 3.2 2.8 3.8 2.8 4.3 2.9 4.8 2.8 5.2 2.8 5.4 2.9 5.7 2.8 5.7 2.8 5.7 2.9 5.7 2.8 5.4 2.8 5.2 2.9 4.8 2.8 4.3 2.8 3.8 2.9 3.2 2.8 2.6 2.8 1.8 2.9 1.1 2.8.4 2.8-.4 2.9-1.1 2.8-1.8 2.8-2.6 2.9-3.2 2.8-3.8 2.8-4.3 2.9-4.8 2.8-5.2 2.8-5.4 2.9-5.7 2.8-5.7 2.8-5.7 2.9-5.7 2.8-5.4 2.8-5.2 2.9-4.8 2.8-4.3 2.8-3.8 2.9-3.2 2.8-2.6 2.8-1.8 2.9-1.1 2.8-.4 2.8.4 2.9 1.1 2.8 1.8 2.8 2.6 2.9 3.2 2.8 3.8 2.8 4.3 2.9 4.8 2.8 5.2 2.8 5.4 2.9 5.7 2.8 5.7" fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
       <rect x="336" y="170" width="34" height="172" rx="17" fill="currentColor"/>
       <path d="M404 256h24" stroke="currentColor" stroke-opacity=".35" stroke-width="12" stroke-linecap="round"/>
     </symbol>
-    <symbol id="wave" viewBox="0 0 414 26">
-      <path d="M0 13L2 14.6L4 16L6 17L8 17.5L10 17.4L12 16.7L14 15.5L16 14L18 12.4L20 10.8L22 9.6L24 8.8L26 8.5L28 8.8L30 9.7L32 11L34 12.6L36 14.2L38 15.7L40 16.8L42 17.4L44 17.4L46 16.9L48 15.8L50 14.4L52 12.8L54 11.2L56 9.9L58 8.9L60 8.5L62 8.7L64 9.4L66 10.7L68 12.2L70 13.8L72 15.3L74 16.6L76 17.3L78 17.5L80 17.1L82 16.1L84 14.8L86 13.2L88 11.6L90 10.2L92 9.1L94 8.6L96 8.6L98 9.2L100 10.3L102 11.8L104 13.4L106 15L108 16.3L110 17.2L112 17.5L114 17.2L116 16.4L118 15.2L120 13.6L122 12L124 10.5L126 9.3L128 8.6L130 8.5L132 9L134 10L136 11.4L138 13L140 14.6L142 16L144 17L146 17.5L148 17.4L150 16.7L152 15.5L154 14L156 12.4L158 10.8L160 9.6L162 8.8L164 8.5L166 8.8L168 9.7L170 11L172 12.6L174 14.2L176 15.7L178 16.8L180 17.4L182 17.4L184 16.9L186 15.8L188 14.4L190 12.8L192 11.2L194 9.9L196 8.9L198 8.5L200 8.7L202 9.4L204 10.7L206 12.2L208 13.8L210 15.3L212 16.6L214 17.3L216 17.5L218 17.1L220 16.1L222 14.8L224 13.2L226 11.6L228 10.2L230 9.1L232 8.6L234 8.6L236 9.2L238 10.3L240 11.8L242 13.4L244 15L246 16.3L248 17.2L250 17.5L252 17.2L254 16.4L256 15.2L258 13.6L260 12L262 10.5L264 9.3L266 8.6L268 8.5L270 9L272 10L274 11.4L276 13L278 14.6L280 16L282 17L284 17.5L286 17.4L288 16.7L290 15.5L292 14L294 12.4L296 10.8L298 9.6L300 8.8L302 8.5L304 8.8L306 9.7L308 11L310 12.6L312 14.2L314 15.7L316 16.8L318 17.4L320 17.4L322 16.9L324 15.8L326 14.4L328 12.8L330 11.2L332 9.9L334 8.9L336 8.5L338 8.7L340 9.4L342 10.7L344 12.2L346 13.8L348 15.3L350 16.6L352 17.3L354 17.5L356 17.1L358 16.1L360 14.8L362 13.2L364 11.6L366 10.2L368 9.1L370 8.6L372 8.6L374 9.2L376 10.3L378 11.8L380 13.4L382 15L384 16.3L386 17.2L388 17.5L390 17.2L392 16.4L394 15.2L396 13.6L398 12L400 10.5L402 9.3L404 8.6L406 8.5L408 9L410 10L412 11.4L414 13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <symbol id="chevron" viewBox="0 0 24 24">
+      <path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
-
   </svg>
 
-  <header class="nav">
-    <a class="lockup" href="#" aria-label="Squiggly">
-      <svg class="mark" viewBox="0 0 355 172" aria-hidden="true" focusable="false"><use href="#mark"/></svg>
-      <span>Squiggly</span>
-    </a>
-    <nav class="nav-links" aria-label="Site">
-      <a href="#download">Download</a>
-      <a href="https://github.com/parth-thakre/squiggly-music">GitHub</a>
-    </nav>
-  </header>
+  <main>
+    <div class="showcase">
+      <img class="scene" src="side-b.svg" width="1600" height="490" alt="A cat in headphones watches a vinyl sun set over the lake. Its headphone cable draws the Squiggly seek bar.">
+      <header>
+        <h1><svg viewBox="0 0 355 172" aria-hidden="true"><use href="#mark"/></svg>Squiggly</h1>
+        <nav aria-label="Squiggly">
+          <a class="source" href="https://github.com/parth-thakre/squiggly-music">GitHub ↗</a>
+          <a class="btn primary" href="#download">Download <span data-version>0.4.0</span>
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 2v11m-5-5 5 5 5-5M3 14v3h14v-3"/>
+            </svg>
+          </a>
+        </nav>
+      </header>
 
-  <main id="main">
+      <section id="gallery" aria-label="Squiggly screenshots" tabindex="-1">
+        <a class="screen" href="desktop-records.webp" aria-label="Enlarge Records screenshot">
+          <img src="desktop-records.webp" width="1440" height="820" fetchpriority="high" alt="Records beside the full-bleed sleeve of The Polish Ambassador’s Pushing Through The Pavement.">
+        </a>
+        <div class="controls">
+          <button type="button" class="prev" aria-label="Previous screenshot" hidden><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+          <div class="sleeves" role="group" aria-label="Choose a screenshot">
+            <a href="desktop-records.webp" aria-current="true" aria-label="Records" title="Records"><img src="desktop-records.webp" alt=""></a>
+            <a href="desktop-home.webp" aria-label="Home" title="Home" data-description="Chrono Jigga by 2 Mello, recent records and the most played list on Home."><img src="desktop-home.webp" alt=""></a>
+            <a href="desktop-lyrics.webp" aria-label="Lyrics" title="Lyrics" data-description="Lyrics following Velvet Embracer by Diablo Swing Orchestra."><img src="desktop-lyrics.webp" alt=""></a>
+            <a href="desktop-queue.webp" aria-label="Queue" title="Queue" data-description="The queue with A Tooth For An Eye by The Knife playing."><img src="desktop-queue.webp" alt=""></a>
+          </div>
+          <button type="button" class="next" aria-label="Next screenshot" hidden><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+        </div>
+        <span class="visually-hidden" role="status"></span>
+        <div class="caption">
+          <p>A music player for Navidrome</p>
+          <a href="https://github.com/parth-thakre/squiggly-music/releases/latest">Release notes ↗</a>
+        </div>
+      </section>
+    </div>
 
-    <section class="hero" aria-labelledby="hero-title">
-      <h1 id="hero-title">Plays your records. Leaves the signal alone.</h1>
-      <div class="hero-side">
-        <p class="lede">A music player for your Navidrome server, on Windows, macOS, and Linux.</p>
-        <p class="cta" data-cta>
-          <a class="btn primary" data-asset="setup" data-os="windows" data-name="Windows" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Download for Windows</a>
-          <a class="btn" data-os="mac" data-name="macOS" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Download for macOS</a>
-          <a class="btn" data-asset="linux" data-os="linux" data-name="Linux" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Download for Linux</a>
-          <a class="btn" data-os="android" data-name="Android (beta)" href="https://github.com/parth-thakre/squiggly-music/releases/tag/v0.3.0-beta.4">Get the Android beta</a>
-        </p>
-        <p class="small">Version <span data-version>0.4.0</span>, open source. No server? Try <a href="https://www.navidrome.org/demo/">Navidrome's demo</a>, user <code>demo</code>, password <code>demo</code>.</p>
-      </div>
-      <figure class="shot hero-shot">
-        <video src="demo.mp4" poster="demo-poster.webp" width="1920" height="1350" muted loop playsinline preload="none" aria-label="Squiggly in use. Searching for The Knife opens Shaking The Habitual, Play tints the window to the sleeve's pink and plum with a full-bleed cover on the deck and opens the queue, and The Knife's name opens their artist page with Most played and their discography."></video>
-      </figure>
-    </section>
-
-    <section class="part part-wide" aria-labelledby="home-title">
-      <div class="part-text">
-        <h2 id="home-title">Home starts where you left off.</h2>
-        <p>Your last-played record leads the page, followed by Most played and Played lately side by side, New arrivals, and mixes built from your library. The queue from your last session waits on the deck, once, with Resume.</p>
-      </div>
-      <figure class="shot">
-        <video src="clip-home.mp4" poster="clip-home.webp" width="1600" height="1126" muted loop playsinline preload="none" aria-label="Home with nothing playing and the deck offering Discipline, saved at 0:31. The page scrolls past the lead record, Most played and Played lately side by side, and New arrivals to Your mixes. Back at the top, Resume plays the song and tints the window to its sleeve."></video>
-      </figure>
-    </section>
-
-    <section class="part part-tall" aria-labelledby="signal-title">
-      <div class="part-text">
-        <h2 id="signal-title">The sound, untouched.</h2>
-        <p>No EQ, crossfade, or loudness levelling. The deck takes its colours from the full-bleed sleeve and names the format and sample rate. Turn the volume down and it says so.</p>
-        <p>When there's room, the synced lyrics run under the deck. The next song's sleeve is fetched before it plays.</p>
-      </div>
-      <figure class="shot shot-tall">
-        <video src="clip-deck.mp4" poster="clip-deck.webp" width="542" height="1274" muted loop playsinline preload="none" aria-label="The deck playing A Tooth For An Eye on a deep teal background with a full-bleed sleeve, its signal path reading M4A, 16-bit, 44.1 kHz over PipeWire. Next switches to Natasha Beller's Fairytale on a softer room palette reading MP3, 44.1 kHz. Lowering volume to 61% adds “Volume at 61%.” to the signal path, then clears again at 100%."></video>
-      </figure>
-    </section>
-
-    <section class="part part-wide flip" aria-labelledby="lyrics-title">
-      <figure class="shot">
-        <video src="clip-lyrics.mp4" poster="clip-lyrics.webp" width="1380" height="810" muted loop playsinline preload="none" aria-label="Synced lyrics for Diablo Swing Orchestra's Velvet Embracer, from LRCLIB, in large editorial type filling word by word across consecutive lines."></video>
-      </figure>
-      <div class="part-text">
-        <h2 id="lyrics-title">Lyrics, word by word.</h2>
-        <p>Synced lyrics from your server, or from LRCLIB if you turn it on. Lyrics looked up are kept on disk, and the next song's are looked up ahead.</p>
-      </div>
-    </section>
-
-    <section class="part part-wide" aria-labelledby="pages-title">
-      <div class="part-text">
-        <h2 id="pages-title">Every name opens a page.</h2>
-        <p>Artists' and records' names in song lists and on cards are links. Record pages include liner notes from your server's tags. Artist pages rank their most played songs, list their chronological discography, and open every song that credits them.</p>
-      </div>
-      <figure class="shot">
-        <video src="clip-pages.mp4" poster="clip-pages.webp" width="1600" height="1126" muted loop playsinline preload="none" aria-label="Records in the redesigned grid, then Nine Inch Nails' The Slip scrolled down to its liner notes. Clicking Nine Inch Nails opens their artist page, showing Most played and their chronological discography."></video>
-      </figure>
-    </section>
-
-    <section class="part part-wide flip" aria-labelledby="search-title">
-      <figure class="shot">
-        <video src="clip-search.mp4" poster="clip-search.webp" width="1380" height="960" muted loop playsinline preload="none" aria-label="A search for “polish” shows Artists with their pictures first, then Records and Songs. The Records tab lists four records by The Polish Ambassador, Songs lists matching tracks, and Artists shows The Polish Ambassador."></video>
-      </figure>
-      <div class="part-text">
-        <h2 id="search-title">Search, by type.</h2>
-        <p>One field finds artists, records, and songs. A tab narrows it to one of them.</p>
-      </div>
-    </section>
-
-    <section class="part part-wide" aria-labelledby="queue-title">
-      <div class="part-text">
-        <h2 id="queue-title">The queue follows you.</h2>
-        <p>Drag songs into place, or move one with Alt+Up and Alt+Down. The queue is saved on your server, so it's waiting on every device. Turn autoplay on and Squiggly adds similar songs as the queue runs out, falling back to your library when the server knows none.</p>
-      </div>
-      <figure class="shot">
-        <video src="clip-queue.mp4" poster="clip-queue.webp" width="1380" height="880" muted loop playsinline preload="none" aria-label="The redesigned queue with the playing song header, record headings over multi-song runs, and an Added by autoplay section separated by a plain rule. Selecting a song and pressing Alt+Up and Alt+Down moves it smoothly through the queue."></video>
-      </figure>
-    </section>
-
-    <section class="part part-wide flip" aria-labelledby="playlists-title">
-      <figure class="shot">
-        <video src="clip-playlists.mp4" poster="clip-playlists.webp" width="1380" height="990" muted loop playsinline preload="none" aria-label="A playlist called Evening in the redesigned track list. More, then Share…, opens the share dialog; Create displays a public link on the server and its expiry date."></video>
-      </figure>
-      <div class="part-text">
-        <h2 id="playlists-title">Playlists, in your order.</h2>
-        <p>Drag songs, records, and artists onto a playlist, and drag its songs into place. Export one as M3U, or share it with a link from your server that expires when you choose.</p>
-      </div>
-    </section>
-
-    <section class="part part-wide" aria-labelledby="kept-title">
-      <div class="part-text">
-        <h2 id="kept-title">Keep songs on this computer.</h2>
-        <p>Keep a record or a playlist, and its songs play from their files whether the server answers or not.</p>
-      </div>
-      <figure class="shot">
-        <video src="clip-kept.mp4" poster="clip-kept.webp" width="1600" height="1126" muted loop playsinline preload="none" aria-label="The record Fairytale by Natasha Beller in the redesigned two-column tracklist. Keep on this device downloads its songs, marks each one kept, and lists the record on the Kept page."></video>
-      </figure>
-    </section>
-
-    <section class="part part-wide flip" aria-labelledby="streaming-title">
-      <figure class="shot">
-        <video src="clip-streaming.mp4" poster="clip-streaming.webp" width="1600" height="1126" muted loop playsinline preload="none" aria-label="Settings, Streaming quality. Choosing “MP3, 192 kbps” and pressing Next plays Fairytale and updates the deck signal path. Switching back to “Original file” and pressing Next plays Velvet Embracer and seeks immediately."></video>
-      </figure>
-      <div class="part-text">
-        <h2 id="streaming-title">Seeking doesn't wait.</h2>
-        <p>Each song downloads whole as it plays, and the next three after it, so a seek plays at once. On a slow connection, Settings can ask Navidrome for a smaller MP3.</p>
-      </div>
-    </section>
-
-    <section class="part part-wide" aria-labelledby="palette-title">
-      <div class="part-text">
-        <h2 id="palette-title">Every action, one keystroke away.</h2>
-        <p>Ctrl+K finds any command. Themes are commands too: Cover takes the sleeve's colours, Night is for late, Studio is grey with a red light. Keys and themes are files you can edit.</p>
-      </div>
-      <figure class="shot">
-        <video src="clip-palette.mp4" poster="clip-palette.webp" width="1600" height="1126" muted loop playsinline preload="none" aria-label="Nine Inch Nails' The Slip in the Cover theme, tinted to the playing record's sleeve. Ctrl+K switches to Night, then Studio, and back to Cover."></video>
-      </figure>
-    </section>
-
-    <section class="part part-wide flip" aria-labelledby="extensions-title">
-      <figure class="shot">
-        <video src="clip-extensions.mp4" poster="clip-extensions.webp" width="1600" height="1126" muted loop playsinline preload="none" aria-label="Settings, Extensions, with three example extensions turned off. Turning on Deck note adds the playing song's year under the deck's signal path. Turning on Library stats, then opening it from Ctrl+K, shows the library's artist, record, song, and duration totals."></video>
-      </figure>
-      <div class="part-text">
-        <h2 id="extensions-title">Add what's missing.</h2>
-        <p>An extension is a folder of TypeScript. It can add commands, pages, themes, and lines on the deck, and it reloads when you save. New ones stay off until you turn them on. <a href="https://github.com/parth-thakre/squiggly-music/blob/main/docs/extensions.md">How to write one</a>.</p>
-      </div>
-    </section>
-
-    <section class="part part-tall" aria-labelledby="phone-title">
-      <div class="part-text">
-        <h2 id="phone-title">On your phone too.</h2>
-        <p>The browser version works on any phone. The Android app, which plays with the screen off, is in beta: get it from the <a href="https://github.com/parth-thakre/squiggly-music/releases/tag/v0.3.0-beta.4">0.3.0-beta.4 pre-release</a>.</p>
-      </div>
-      <figure class="shot shot-tall shot-phone">
-        <video src="clip-phone.mp4" poster="clip-phone.webp" width="780" height="1688" muted loop playsinline preload="none" aria-label="The browser version on a phone. A search for “knife”, then its Records tab, opens Shaking The Habitual; Play opens the now-playing sheet for A Tooth For An Eye. Lyrics turns the sleeve into the lyrics, a tap on a line jumps to it, and the words fill in."></video>
-      </figure>
-    </section>
-
-    <section class="download" id="download" aria-labelledby="download-title">
+    <section class="download" id="download" aria-labelledby="download-title" tabindex="-1">
       <div class="download-lead">
-        <h2 id="download-title">Download</h2>
+        <h2 id="download-title">Download Squiggly <span data-version>0.4.0</span></h2>
         <p class="cta" data-cta>
           <a class="btn primary" data-asset="setup" data-os="windows" data-name="Windows" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Download for Windows</a>
           <a class="btn" data-os="mac" data-name="macOS" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Download for macOS</a>
           <a class="btn" data-asset="linux" data-os="linux" data-name="Linux" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Download for Linux</a>
           <a class="btn" data-os="android" data-name="Android (beta)" href="https://github.com/parth-thakre/squiggly-music/releases/tag/v0.3.0-beta.4">Get the Android beta</a>
         </p>
-        <p>Windows 10/11, macOS 13 or later, and Linux. The Android beta needs Android 7 or later.</p>
+        <p>Windows 10/11, macOS 13 or later, Linux and Android 7 or later. Desktop builds are unsigned.</p>
+        <p><a href="https://github.com/parth-thakre/squiggly-music/blob/main/docs/installing.md">Installation guide</a> &nbsp; <a href="https://github.com/parth-thakre/squiggly-music/blob/main/docs/web.md">Web player</a></p>
       </div>
       <dl class="files">
         <div data-os="windows"><dt><a data-asset="setup" href="https://github.com/parth-thakre/squiggly-music/releases/latest">Windows installer</a></dt><dd data-file="setup">x64</dd></div>
@@ -211,26 +94,16 @@
         <div data-os="android"><dt><a href="https://github.com/parth-thakre/squiggly-music/releases/tag/v0.3.0-beta.4">Android APK, beta</a></dt><dd>0.3.0-beta.4, Android 7 or later</dd></div>
         <div><dt><a data-asset="sums" href="https://github.com/parth-thakre/squiggly-music/releases/latest">SHA256SUMS</a></dt><dd><code>sha256sum --ignore-missing -c SHA256SUMS</code></dd></div>
       </dl>
-      <ul class="notes">
-        <li>The builds aren't signed yet, so Windows warns you: choose More info, then Run anyway.</li>
-        <li>The installed Windows app updates itself.</li>
-        <li>The Mac builds aren't signed either. macOS 15 and later asks you to choose Open Anyway in System Settings, Privacy &amp; Security; earlier versions, Control-click the app and choose Open. They need Homebrew's mpv (<code>brew install mpv</code>). They are built on Linux and haven't been tried on a Mac yet. They tell you about updates but don't install them.</li>
-        <li>The AppImage doesn't include libmpv, so install your distribution's first: libmpv2 on Debian and Ubuntu, mpv-libs on Fedora, mpv on Arch. The <a href="https://github.com/parth-thakre/squiggly-music/releases/latest">release notes</a> say how to run it.</li>
-        <li>Android isn't part of 0.4.0. Its APK stays on the <a href="https://github.com/parth-thakre/squiggly-music/releases/tag/v0.3.0-beta.4">0.3.0-beta.4 pre-release</a> for now.</li>
-      </ul>
+      <a class="back" href="#top">Back to Squiggly ↑</a>
     </section>
-
   </main>
 
-  <footer class="foot">
-    <p class="foot-brand">
-      <svg class="mark" viewBox="0 0 355 172" aria-hidden="true" focusable="false"><use href="#mark"/></svg>
-      <span>MIT licensed. Made by Parth Thakre. Recorded on Navidrome's demo library of freely licensed music, with lyrics from LRCLIB.</span>
-    </p>
-    <nav class="foot-nav" aria-label="Links">
+  <footer>
+    <p>Made by Parth Thakre. <a href="https://github.com/parth-thakre/squiggly-music/blob/main/LICENSE">MIT licensed</a>.</p>
+    <p>Music from <a href="https://www.navidrome.org/demo/">Navidrome’s demo library</a>. Lyrics from LRCLIB.</p>
+    <nav aria-label="Project">
       <a href="https://github.com/parth-thakre/squiggly-music">GitHub</a>
-      <a href="https://github.com/parth-thakre/squiggly-music/releases">Releases</a>
-      <a href="https://github.com/parth-thakre/squiggly-music#run-from-source">Run from source</a>
+      <a href="https://github.com/parth-thakre/squiggly-music/blob/main/docs/features.md">Docs</a>
       <a href="https://github.com/parth-thakre/squiggly-music/issues">Issues</a>
     </nav>
   </footer>

@@ -3,7 +3,7 @@
   "short_name": "Squiggly",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#d8d7d1",
-  "theme_color": "#d8d7d1",
+  "background_color": "#1d1a1c",
+  "theme_color": "#1d1a1c",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }
