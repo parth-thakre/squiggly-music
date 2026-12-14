@@ -1,7 +1,7 @@
 // accent: marks and large type (3:1 against ground and deck). accentText: normal-weight text
 // (4.5:1 against ground, deck, and selected-row tint).
-// deck: the left deck surface (darker in dark rooms, deeper in light rooms; may take the sleeve's
-// second colour). neutralAccent: true when the sleeve has no vivid colour, so the page's play disc
+// deck: the left deck surface, which may take a second colour from the sleeve.
+// neutralAccent: true when the sleeve has no vivid colour, so the page's play disc
 // takes the ink instead of a muted grey.
 // line: a fixed theme may set its own rule and selected-row colour; otherwise it is ink over ground.
 export interface Palette {
@@ -24,8 +24,8 @@ export const MARK_CONTRAST = 3;
 
 // Before any sleeve: a warm charcoal room with a deeper deck rail.
 export const neutral: Palette = {
-  ground: '#34322e', deck: '#22201d', ink: '#f2f0ea', soft: '#c7c3b9',
-  accent: '#f2f0ea', accentText: '#f2f0ea', neutralAccent: true, scheme: 'dark',
+  ground: '#1d1a1c', deck: '#151315', ink: '#f9f0e6', soft: '#c9bfb9',
+  accent: '#ffb599', accentText: '#ffc3a9', scheme: 'dark',
 };
 
 type Hsl = [number, number, number];
@@ -120,14 +120,14 @@ export function blend(under: string, over: string, alpha: number) {
 export const selectedTint = (palette: Pick<Palette, 'ground' | 'ink'>) => blend(palette.ground, palette.ink, LINE_ALPHA);
 
 // Walk lightness away from the grounds in OKLCH until the colour meets the contrast minimum on all of them.
-function readableOklch([L, C, H]: Oklch, grounds: string[], minimum: number, dark: boolean): string {
+function readableOklch([L, C, H]: Oklch, grounds: string[], minimum: number): string {
   let l = L;
   for (let step = 0; step < 80; step++) {
     const hex = oklchToHex([l, C, H]);
     if (grounds.every(ground => contrast(hex, ground) >= minimum)) return hex;
-    l = dark ? Math.min(1, l + 0.015) : Math.max(0, l - 0.015);
+    l = Math.min(1, l + 0.015);
   }
-  return dark ? '#ffffff' : '#000000';
+  return '#ffffff';
 }
 
 function readable([h, s, l]: Hsl, grounds: string[], minimum: number, dark: boolean): string {
@@ -189,9 +189,8 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
     return { share: b.count / total, hsl: rgbToHsl(r, g, bl), oklch: rgbToOklch(r, g, bl) };
   }).sort((a, b) => b.share - a.share);
 
-  const [h0, s0, l0] = colors[0]?.hsl ?? [0, 0, .5];
+  const [h0, s0] = colors[0]?.hsl ?? [0, 0, .5];
   const [L0, C0, H0] = colors[0]?.oklch ?? [0.335, 0, 65];
-  const dark = l0 < .58;
 
   // Vivid hue families computed once and shared by ground-hue override, deck, and accent.
   const bins = vividBins(data);
@@ -201,24 +200,11 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
   const gRawC = vividGround ? vividGround[1] : C0;
   const isNeutralGround = !vividGround && (s0 < .06 || C0 < 0.022);
 
-  // Dark rooms sit near 0.335 lightness with real colour (higher for yellow/cyan so they don't go
-  // muddy, lower for near-black sleeves). Light sleeves open into a tinted light room near 0.875.
-  let groundL: number;
-  let groundC: number;
-  if (dark) {
-    if (isNeutralGround) {
-      groundL = L0 < 0.24 ? 0.235 : 0.335;
-      groundC = 0;
-    } else {
-      const warmYellow = angleGap(gH, 90) < 22;
-      const brightCyan = angleGap(gH, 220) < 22;
-      groundL = warmYellow ? 0.42 : brightCyan ? 0.38 : 0.335;
-      groundC = Math.min(0.115, Math.max(0.068, gRawC * 0.72));
-    }
-  } else {
-    groundL = isNeutralGround ? 0.895 : 0.875;
-    groundC = isNeutralGround ? 0 : Math.min(0.072, Math.max(0.045, gRawC * 0.65));
-  }
+  // Keep a steady dark background across tracks, including white and pastel sleeves.
+  // Preserve some extra lightness for yellow and cyan to keep the hue recognisable.
+  const groundL = isNeutralGround ? (L0 < .24 ? .205 : .265)
+    : angleGap(gH, 90) < 22 ? .345 : angleGap(gH, 220) < 22 ? .325 : .295;
+  const groundC = isNeutralGround ? 0 : Math.min(.095, Math.max(.042, gRawC * .63));
 
   const candidates = bins.filter(b => b.count / total > .015).map(b => ({
     share: b.count / total,
@@ -227,23 +213,20 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
     oklch: [b.L / b.count, b.C / b.count, (Math.atan2(b.oy, b.ox) * 180 / Math.PI + 360) % 360] as Oklch,
   })).sort((a, b) => b.weight - a.weight);
 
-  // Two-colour deck: darker in dark rooms, deeper in light rooms; takes a real second hue when the
-  // sleeve offers one (at least 4% share and 28° from the ground hue).
-  const secondary = !isNeutralGround ? candidates.find(b => b.share > 0.04 && angleGap(b.oklch[2], gH) > 28) : undefined;
+  // Take a second hue from the sleeve if it covers at least 4% of the image.
+  const secondary = !isNeutralGround ? candidates.find(b => b.share > .04 && angleGap(b.oklch[2], gH) > 28) : undefined;
   const deckH = secondary ? secondary.oklch[2] : gH;
-  const deckL = dark ? Math.max(0.14, groundL - 0.095) : Math.max(0.76, groundL - 0.070);
-  const deckC = isNeutralGround ? 0
-    : dark ? Math.min(0.095, secondary ? Math.max(0.045, secondary.oklch[1] * 0.48) : groundC * 0.82)
-      : Math.min(0.11, secondary ? Math.max(0.06, secondary.oklch[1] * 0.55) : groundC * 1.45);
+  const deckL = Math.max(.14, groundL - .07);
+  const deckC = secondary ? Math.min(.078, Math.max(.04, secondary.oklch[1] * .44)) : groundC * .82;
 
   const ground = oklchToHex([groundL, groundC, gH]);
   const deck = oklchToHex([deckL, deckC, deckH]);
 
-  const ink = readableOklch([dark ? 0.96 : 0.16, isNeutralGround ? 0.008 : 0.018, gH], [ground, deck], 9.5, dark);
+  const ink = readableOklch([0.96, isNeutralGround ? 0.008 : 0.018, gH], [ground, deck], 9.5);
   const groundTint = selectedTint({ ground, ink });
   const deckTint = blend(deck, ink, LINE_ALPHA);
   const surfaces = [ground, deck, groundTint, deckTint];
-  const soft = readableOklch([dark ? 0.80 : 0.40, isNeutralGround ? 0.014 : 0.038, gH], surfaces, TEXT_CONTRAST + .3, dark);
+  const soft = readableOklch([0.80, isNeutralGround ? 0.014 : 0.038, gH], surfaces, TEXT_CONTRAST + .3);
 
   // Accent: distinct vivid hue when available, otherwise strongest vivid family.
   const vivid = candidates.find(b => s0 < .15 || angleGap(b.hslHue, h0) > 30) ?? candidates[0];
@@ -253,10 +236,10 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
   if (vivid) {
     const [vL, vC, vH] = vivid.oklch;
     const targetC = Math.min(0.175, Math.max(vC, 0.105));
-    const startL = dark ? Math.max(vL, 0.72) : Math.min(vL, 0.52);
-    accent = readableOklch([startL, targetC, vH], surfaces, MARK_CONTRAST + .2, dark);
+    const startL = Math.max(vL, 0.72);
+    accent = readableOklch([startL, targetC, vH], surfaces, MARK_CONTRAST + .2);
     const accentOklch = oklchOf(accent);
-    accentText = readableOklch([accentOklch[0], targetC, vH], surfaces, TEXT_CONTRAST + .15, dark);
+    accentText = readableOklch([accentOklch[0], targetC, vH], surfaces, TEXT_CONTRAST + .15);
     neutralAccent = accentOklch[1] < 0.04;
   } else {
     accent = ink;
@@ -264,7 +247,7 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
     neutralAccent = true;
   }
 
-  return { ground, deck, ink, soft, accent, accentText, neutralAccent, scheme: dark ? 'dark' : 'light' };
+  return { ground, deck, ink, soft, accent, accentText, neutralAccent, scheme: 'dark' };
 }
 
 // For fixed theme colours: the colour itself when it already reads at `minimum` on every

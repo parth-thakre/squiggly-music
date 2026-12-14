@@ -4,10 +4,10 @@ Everything Squiggly does, in more detail than the README has room for.
 
 ## Library
 
-- Browse records, artists, tracks, genres, playlists, and favorites on your server, or play files from your computer. Records filter by decade (grouped by year), record pages include liner notes and multi-disc tracklists, and artist pages show ranked most-played songs, chronological discographies, an All songs view, and similar artists when the server has them.
-- Home has a lead record for what you played last, Most played and Played lately side by side, New arrivals, your automatic playlists, and what other people on the server are playing. The wordmark and G then H go back to it.
+- Browse records, artists, tracks, genres, playlists, and favorites on your server, or play files from your computer. Select the current section again to return to the top. Records filter by decade (grouped by year), record pages include liner notes and multi-disc tracklists, and artist pages show ranked most-played songs, chronological discographies, an All songs view, and similar artists when the server has them.
+- Home opens with your last record, followed by Played lately, Most played, New arrivals, your automatic playlists, and what other people on the server are playing. The wordmark and G then H go back to it.
 - Rate songs, records, and artists from one to five stars, and list the records and tracks you rate highest.
-- Search the library from the bar. All shows a few artists, records, and songs, and See all lists the rest of one kind. Enter goes to the first result, Escape goes back, and the searches you used wait under the empty field.
+- Search the library from the bar. All shows a few artists, records, and songs, and See all lists the rest of one kind. Enter goes to the first result, Escape goes back, and Clear search brings back recent searches without losing your filter.
 - Build automatic playlists by genre, by decade, and from what's new, all on one Mixes page (G then M).
 
 ## Playing
@@ -34,7 +34,8 @@ Synced lyrics from your files fill in word by word on the lyrics page, in the de
 
 ## Desktop
 
-- Run as a mini player or from the tray. Media keys and the system media controls work (MPRIS on Linux, the media flyout on Windows). Pressing play with nothing loaded picks up the queue saved on the server.
+- The menu beside Search has Commands, Settings, Diagnostics, and Open files. Use the three dots beside the heart to rate the playing song or open the mini player.
+- Run from the tray. Media keys and the system media controls work (MPRIS on Linux, the media flyout on Windows). Pressing play with nothing loaded picks up the queue saved on the server.
 - Find any action with Ctrl+K. Change its keys in `keybindings.json` and add colour themes as files in the config folder (`~/.config/squiggly`, `%APPDATA%\Squiggly` on Windows, or `~/Library/Application Support/Squiggly` on macOS). Saved changes apply at once.
 - Add your own commands, menu items, pages, and themes with extensions, which are folders of TypeScript in the config folder that reload when you save. Extensions can also put a line in the deck and the mini player, and a section on the Playlists page. See [extensions.md](extensions.md).
 

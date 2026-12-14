@@ -1,0 +1,54 @@
+/* Let the library use the width beside the player. Home and the record detail page
+   arrange their smaller shelves explicitly, independently of this grid. */
+@media (min-width: 761px) {
+  .grid.album-grid {
+    --sleeve-min: calc(clamp(132px, 11.8vw, 176px) * var(--text));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--sleeve-min)), 1fr));
+    gap: 22px clamp(16px, 1.5vw, 24px);
+  }
+  .album-grid .grid-name > span:not(.wave) {
+    display: -webkit-box;
+    white-space: normal;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
+  }
+}
+
+.album-grid {
+  --caption-line: calc(20px * var(--text));
+  --caption-gap: 9px;
+  --artist-gap: 2px;
+}
+.album-grid .sleeve-words { margin-top: var(--caption-gap); }
+.album-grid .grid-name, .album-grid .grid-sub { line-height: var(--caption-line); }
+.album-grid .grid-sub { margin-top: var(--artist-gap); }
+.album-grid .grid-sub .link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: top;
+}
+.album-grid .grid-name .wave { margin-top: calc((var(--caption-line) - 8px) / 2); }
+.grid-edition { font-size: var(--t-small); font-weight: 400; color: var(--soft); }
+
+/* A virtual row must keep its height when a different set of titles scrolls into
+   view. Size the whole card for a square and three lines. The artist follows the
+   actual end of the title, so any spare line falls below both. */
+.album-grid.windowed .sleeve-words { min-height: 0; }
+.album-grid.windowed li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: max-content 1fr;
+}
+.album-grid.windowed li::before {
+  content: '';
+  grid-area: 1 / 1 / -1 / -1;
+  height: calc(100cqw + var(--caption-gap) + var(--caption-line) * 3 + var(--artist-gap));
+}
+.album-grid.windowed li > button:not(.play-over) { grid-area: 1 / 1; }
+.album-grid.windowed li > .grid-sub { grid-area: 2 / 1; align-self: start; }
+
+/* Short phone screens hide the artist. */
+@media (max-width: 760px) and (max-height: 520px) {
+  .album-grid.windowed li::before { height: calc(100cqw + var(--caption-gap) + var(--caption-line) * 2); }
+}
