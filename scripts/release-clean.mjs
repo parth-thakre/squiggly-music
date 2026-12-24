@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Must equal DIAGNOSTICS_MARKER in scripts/diagnostics-build.ts, or diagnostics builds pass this check.
-export const MARKER = 'squiggly-diagnostics-build';
+const MARKER = 'squiggly-diagnostics-build';
 const SCRIPTS = /\.(?:c|m)?js$/;
 // Inside an archive: the app's code, not its media or native libraries.
 const ARCHIVE_ENTRIES = /(?:^|\/)app\.asar$|\/out\/.*\.(?:c|m)?js$|^assets\/.*\.(?:c|m)?js$/;

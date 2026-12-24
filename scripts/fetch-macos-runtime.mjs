@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { digest, downloads, fetchPinned } from './fetch-common.mjs';
+import { checkBinaryPins, digest, downloads, fetchPinned, TAR } from './fetch-common.mjs';
 
 const NODE_VERSION = 'v22.23.3';
 const KOFFI_VERSION = '3.3.1';
@@ -48,21 +48,10 @@ const only = flag === -1 ? null : process.argv[flag + 1];
 if (only !== null && !ARCHES[only]) throw new Error('Usage: node scripts/fetch-macos-runtime.mjs [--arch arm64|x64]');
 const wanted = only ? [only] : Object.keys(ARCHES);
 
-// Each darwin binary must match the JavaScript that npm installed from the lockfile.
-const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
-for (const arch of wanted) {
-  const pins = ARCHES[arch];
-  for (const [js, binary, version, sha512] of [
-    ['koffi', `@koromix/koffi-darwin-${arch}`, KOFFI_VERSION, pins.koffiSha512],
-    ['esbuild', `@esbuild/darwin-${arch}`, ESBUILD_VERSION, pins.esbuildSha512],
-  ]) {
-    const installed = JSON.parse(readFileSync(`node_modules/${js}/package.json`, 'utf8')).version;
-    const locked = lock[`node_modules/${binary}`];
-    if (installed !== version || locked?.version !== version || locked?.integrity !== `sha512-${sha512}`) {
-      throw new Error(`${js} changed (installed ${installed}, locked ${binary} ${locked?.version}). Update its version and SHA-512 in ${import.meta.filename}.`);
-    }
-  }
-}
+checkBinaryPins(wanted.flatMap(arch => [
+  ['koffi', `@koromix/koffi-darwin-${arch}`, KOFFI_VERSION, ARCHES[arch].koffiSha512],
+  ['esbuild', `@esbuild/darwin-${arch}`, ESBUILD_VERSION, ARCHES[arch].esbuildSha512],
+]), import.meta.filename);
 
 // A thin 64-bit Mach-O for the arch it is meant for. Nothing here can run a darwin binary, so this
 // is the check that a package did not get another arch's Node or Koffi.
@@ -74,9 +63,6 @@ function assertMachO(file, arch) {
     throw new Error(`${file} is not a 64-bit ${arch} Mach-O binary.`);
   }
 }
-
-// bsdtar (macOS, Windows) and GNU tar (Linux) both read .tar.xz and .tgz.
-const TAR = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 
 for (const arch of wanted) {
   const pins = ARCHES[arch];

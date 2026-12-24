@@ -32,7 +32,8 @@ async function sevenZip() {
   throw new Error('No 7-Zip found: electron-builder did not provide 7za and neither 7z nor 7za is on PATH.');
 }
 
-export async function prepareAppImageTools(toolsDir = resolve('.local/appimage-tools')) {
+async function prepareAppImageTools() {
+  const toolsDir = resolve('.local/appimage-tools');
   await fetchPinned(APPIMAGE_URL, APPIMAGE_ARCHIVE, { sha256: APPIMAGE_SHA256 });
   rmSync(toolsDir, { recursive: true, force: true });
   mkdirSync(toolsDir, { recursive: true });
@@ -55,11 +56,8 @@ export async function prepareAppImageTools(toolsDir = resolve('.local/appimage-t
   return toolsDir;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
-  if (process.platform !== 'linux') throw new Error('Build the Linux packages on Linux.');
-  const toolsDir = await prepareAppImageTools();
-  const env = { ...process.env, APPIMAGE_TOOLS_PATH: toolsDir };
-  const args = [require.resolve('electron-builder/cli.js'), '--linux', ...process.argv.slice(2), '--publish', 'never'];
-  const result = spawnSync(process.execPath, args, { stdio: 'inherit', env });
-  if (result.status !== 0) process.exitCode = result.status ?? 1;
-}
+if (process.platform !== 'linux') throw new Error('Build the Linux packages on Linux.');
+const env = { ...process.env, APPIMAGE_TOOLS_PATH: await prepareAppImageTools() };
+const args = [require.resolve('electron-builder/cli.js'), '--linux', ...process.argv.slice(2), '--publish', 'never'];
+const result = spawnSync(process.execPath, args, { stdio: 'inherit', env });
+if (result.status !== 0) process.exitCode = result.status ?? 1;
