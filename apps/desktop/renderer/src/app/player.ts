@@ -1078,10 +1078,12 @@ export const player = {
     } else set({ shuffle: on });
     saveModes();
   },
-  seek(seconds: number) {
+  // `entryId`, when given, is the entry the gesture started on; another entry is never seeked.
+  // The position squiggle passes it (transport.tsx hands this function over as onSeek).
+  seek(seconds: number, entryId?: string) {
     const track = current(state);
     // A station is live: there is no position to seek to.
-    if (!track || isStation(track)) return;
+    if (!track || isStation(track) || (entryId !== undefined && entryId !== currentEntry(state))) return;
     held = null;
     lastLive = null;
     positionAt = performance.now();
@@ -1095,7 +1097,7 @@ export const player = {
     }
     // The host refuses the seek if that entry is no longer the one playing. Until it reports the
     // seek, the page shows it (see seeking).
-    const entry = currentEntry(state);
+    const entry = entryId ?? currentEntry(state);
     seeking = { seconds, at: performance.now(), entry }; set({ position: seconds });
     void desktop!.command({ type: 'seek', seconds, queueIndex: state.index, trackId: track.id, entryId: entry }).then(result => {
       if (!result.ok && seeking?.seconds === seconds) seeking = null;
