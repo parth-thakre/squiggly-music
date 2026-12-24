@@ -3,7 +3,6 @@ import type { KeepKind, KeptDetail, KeptJob, KeptState, Track } from './contract
 // Songs kept on this device: the index's shape, its bounds, and the pure helpers the desktop's
 // main process, the Android page, and the renderer share. No Node, no effect. The Android side
 // (Kept.kt) repeats these constants and cites this file.
-export const KEPT_VERSION = 1;
 export const KEPT_LIMITS = {
   songs: 20_000, containers: 2_000, tracksPerContainer: 5_000, covers: 5_000,
   trackJsonBytes: 16 * 1024, nameChars: 256,

@@ -1,7 +1,7 @@
 import type { PlayerSnapshot, RepeatMode } from '../../../packages/core/contracts';
 import { following, preceding } from '../../../packages/core/playOrder';
 
-export interface MediaControls {
+interface MediaControls {
   command(type: 'play' | 'pause' | 'next' | 'previous' | 'stop'): void;
   seek(seconds: number): void;
   volume(percent: number): void;

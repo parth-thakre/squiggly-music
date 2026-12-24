@@ -1,9 +1,8 @@
 import { Schema } from 'effect';
+import { QUEUE_LIMIT } from './contracts';
 
 // Keep runtime schemas out of renderer imports. UI contracts are type-only.
 export const IdSchema = Schema.String.pipe(Schema.minLength(1), Schema.maxLength(256));
-// One queue bound everywhere: play requests, edits, saved queues, and the audio host (player-mpv/queue.ts).
-export const QUEUE_LIMIT = 1000;
 const QueueIndexSchema = Schema.Number.pipe(Schema.int(), Schema.between(0, QUEUE_LIMIT - 1));
 // An mpv audio-device name. This bounds the text only; main and the audio host accept a name
 // only when the engine lists it (listedDevice in contracts.ts).
@@ -38,7 +37,7 @@ const TextSchema = Schema.String.pipe(Schema.minLength(1), Schema.maxLength(256)
 const TrackIdsSchema = Schema.Array(IdSchema).pipe(Schema.maxItems(QUEUE_LIMIT));
 const PlaylistNameSchema = Schema.Trim.pipe(Schema.minLength(1), Schema.maxLength(256));
 const LyricsTextSchema = Schema.String.pipe(Schema.maxLength(1024));
-export const AlbumListTypeSchema = Schema.Literal('newest', 'recent', 'frequent', 'highest', 'random', 'starred', 'alphabeticalByName', 'alphabeticalByArtist', 'byYear');
+const AlbumListTypeSchema = Schema.Literal('newest', 'recent', 'frequent', 'highest', 'random', 'starred', 'alphabeticalByName', 'alphabeticalByArtist', 'byYear');
 export const LibraryRequestSchemas = {
   // byYear, and only byYear, carries the years it covers.
   albums: Schema.Tuple(AlbumListTypeSchema, IntSchema(0, 1_000_000), IntSchema(1, 500), Schema.optionalElement(Schema.Struct({ fromYear: IntSchema(0, 9999), toYear: IntSchema(0, 9999) })))

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AndroidPlayback, AndroidSession, AppSnapshot, AudioDevice, AudioPath, AutoplayView, ConnectOutcome, Connection, Diagnostics, Reachability, Result, SavedQueue, ServerState, Track, UpdateState } from '../../../../../packages/core/contracts';
 import type { RepeatMode } from '../../../../../packages/core/contracts';
-import { emptyDiagnostics, ONLINE } from '../../../../../packages/core/contracts';
+import { emptyDiagnostics, ONLINE, QUEUE_LIMIT } from '../../../../../packages/core/contracts';
 import { AUTOPLAY_ASK, AUTOPLAY_SONGS, autoplayTurn, fallbackAsks, freshSongs, keepQueued, nearEnd, noAutoplay, RADIO_WAIT } from '../../../../../packages/core/autoplay';
 import { KEPT_MESSAGES, keptOnly } from '../../../../../packages/core/kept';
 import { OUT_OF_REACH } from '../../../../../packages/core/reach';
@@ -80,9 +80,6 @@ export interface PlayerState {
 }
 export type SignInState = Pick<ServerState, 'saved' | 'canRemember' | 'reconnecting' | 'reconnectError'>;
 
-// The most songs a queue holds, on both builds (QUEUE_LIMIT in packages/core/validation.ts).
-// Kept here so the renderer doesn't bundle the schema library.
-export const QUEUE_LIMIT = 1000;
 
 const desktop = window.squiggly;
 const android = desktop ? undefined : window.squigglyAndroid;
@@ -181,7 +178,7 @@ const queueFull = (left: number) => left
 // A list longer than the queue plays as a window of it that includes the chosen song. The
 // window starts at that song (or ends with the list), and the index is translated, never
 // clamped onto a different song.
-export function queueWindow<T>(items: T[], start: number): { items: T[]; start: number } {
+function queueWindow<T>(items: T[], start: number): { items: T[]; start: number } {
   if (items.length <= QUEUE_LIMIT) return { items, start };
   const from = Math.max(0, Math.min(start, items.length - QUEUE_LIMIT));
   return { items: items.slice(from, from + QUEUE_LIMIT), start: start - from };
@@ -1081,11 +1078,10 @@ export const player = {
     } else set({ shuffle: on });
     saveModes();
   },
-  // `entryId`, when given, is the entry the gesture started on; another entry is never seeked.
-  seek(seconds: number, entryId?: string) {
+  seek(seconds: number) {
     const track = current(state);
     // A station is live: there is no position to seek to.
-    if (!track || isStation(track) || (entryId !== undefined && entryId !== currentEntry(state))) return;
+    if (!track || isStation(track)) return;
     held = null;
     lastLive = null;
     positionAt = performance.now();
@@ -1099,7 +1095,7 @@ export const player = {
     }
     // The host refuses the seek if that entry is no longer the one playing. Until it reports the
     // seek, the page shows it (see seeking).
-    const entry = entryId ?? currentEntry(state);
+    const entry = currentEntry(state);
     seeking = { seconds, at: performance.now(), entry }; set({ position: seconds });
     void desktop!.command({ type: 'seek', seconds, queueIndex: state.index, trackId: track.id, entryId: entry }).then(result => {
       if (!result.ok && seeking?.seconds === seconds) seeking = null;

@@ -1,6 +1,6 @@
 import type { M3uEntry } from '../../../packages/core/contracts';
 import type { PlayableTrack } from '../../../packages/player-mpv/protocol';
-import { QUEUE_LIMIT } from '../../../packages/core/validation';
+import { QUEUE_LIMIT } from '../../../packages/core/contracts';
 import { readLocalTracks } from './localFiles';
 
 // Files from this computer, however they arrive (the Open files dialog or a drop on the window).

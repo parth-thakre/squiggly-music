@@ -1,4 +1,4 @@
-import { Component, createElement, useSyncExternalStore, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
+import { Component, createElement, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
 import { RegistryCollision } from '../registry';
 import { nav } from '../route';
 
@@ -11,7 +11,7 @@ export interface PageContribution {
   // Rendered with the app's own React. Import React from "react" as usual; the app supplies it.
   component: ComponentType;
 }
-export interface ExtensionPageEntry { id: string; owner: string; title: string; component: ComponentType; serial: number }
+interface ExtensionPageEntry { id: string; owner: string; title: string; component: ComponentType; serial: number }
 
 const pages = new Map<string, ExtensionPageEntry>();
 let list: ExtensionPageEntry[] = [];
@@ -32,31 +32,26 @@ export function addPage(owner: string, page: PageContribution): { id: string; di
   return { id: entry.id, dispose: () => { if (pages.get(entry.id) === entry) { pages.delete(entry.id); emit(); } } };
 }
 
-export const getExtensionPages = () => list;
 export const openExtensionPage = (id: string) => nav.go({ view: 'extension', id });
 // For a sidebar or a menu of extension pages.
 export const useExtensionPages = () => useSyncExternalStore(subscribe, () => list);
 
-// A page that throws while rendering shows a message (and is reported on the Extensions page)
-// instead of taking the window down.
-class Boundary extends Component<{ owner: string; title: string; onError(owner: string, message: string): void; children: ReactNode }, { error: string | null }> {
+let reportPageError: (owner: string, message: string) => void = () => {};
+export const onPageError = (report: typeof reportPageError) => { reportPageError = report; };
+
+// One page's, deck slot's, or section's failure is reported in Settings › Extensions and shows
+// `fallback` (or nothing) in its place. The rest of the window carries on.
+export class Boundary extends Component<{ owner: string; what: string; fallback?(error: string): ReactNode; children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null };
   static getDerivedStateFromError(error: unknown) { return { error: error instanceof Error ? error.message : String(error) }; }
-  componentDidCatch(error: unknown, _info: ErrorInfo) {
-    this.props.onError(this.props.owner, `The page “${this.props.title}” failed: ${error instanceof Error ? error.message : String(error)}`);
+  componentDidCatch(error: unknown) {
+    reportPageError(this.props.owner, `${this.props.what} failed: ${error instanceof Error ? error.message : String(error)}`);
   }
   render() {
-    if (this.state.error) return <section className="extension-page"><h1>{this.props.title}</h1>
-      <p className="note" role="alert">This page stopped working: {this.state.error}</p>
-    </section>;
+    if (this.state.error !== null) return this.props.fallback?.(this.state.error) ?? null;
     return this.props.children;
   }
 }
-
-let reportPageError: (owner: string, message: string) => void = () => {};
-export const onPageError = (report: typeof reportPageError) => { reportPageError = report; };
-// Deck slots and sections (slots.tsx) report the same way.
-export const reportExtensionError = (owner: string, message: string) => reportPageError(owner, message);
 
 export function ExtensionPage({ id }: { id: string }) {
   const page = useSyncExternalStore(subscribe, () => pages.get(id));
@@ -64,7 +59,10 @@ export function ExtensionPage({ id }: { id: string }) {
     <p className="status">The extension that adds this page isn't loaded. It may be turned off, or still starting.</p>
   </section>;
   // Keyed by the entry, so a reloaded extension starts its page fresh.
-  return <Boundary key={page.serial} owner={page.owner} title={page.title} onError={(owner, message) => reportPageError(owner, message)}>
+  return <Boundary key={page.serial} owner={page.owner} what={`The page “${page.title}”`}
+    fallback={error => <section className="extension-page"><h1>{page.title}</h1>
+      <p className="note" role="alert">This page stopped working: {error}</p>
+    </section>}>
     <div className="extension-page">{createElement(page.component)}</div>
   </Boundary>;
 }

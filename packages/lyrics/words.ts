@@ -7,13 +7,13 @@ import type { LyricLine, LyricWord, Lyrics } from '../core/contracts';
 export type LyricLines = Pick<Lyrics, 'synced' | 'lines'>;
 
 // An estimated line is sung within this long at most, however far away the next line is.
-export const MAX_LINE_SECONDS = 8;
+const MAX_LINE_SECONDS = 8;
 // ...and at most this long per letter, so a short line before a long break doesn't crawl.
-export const SECONDS_PER_LETTER = .35;
+const SECONDS_PER_LETTER = .35;
 // Short lines still get this long.
-export const MIN_LINE_SECONDS = 1.5;
+const MIN_LINE_SECONDS = 1.5;
 // The line finishes a little before the next one starts: a tenth of the time to it, at most this.
-export const MAX_GAP_SECONDS = .5;
+const MAX_GAP_SECONDS = .5;
 // Lines longer than this are left as one word; nothing sung is that long.
 const MAX_WORDS = 500;
 
@@ -44,7 +44,7 @@ export function attachSpaces<T extends { text: string }>(pieces: T[]): T[] {
 }
 
 // The words of a line, each with the space after it. Joined, they are the text again.
-export function splitWords(text: string): string[] {
+function splitWords(text: string): string[] {
   const tokens = text.match(/\s*\S+\s*/g) ?? [];
   if (!tokens.length) return [];
   const out: string[] = [];
@@ -82,7 +82,7 @@ export function lineSpan(start: number, nextStart: number | null, letters: numbe
 }
 
 // Spreads the line from start to end across its words, in proportion to their weight.
-export function estimateWords(text: string, start: number, end: number): LyricWord[] {
+function estimateWords(text: string, start: number, end: number): LyricWord[] {
   const pieces = splitWords(text);
   const weights = pieces.map(weightOf);
   const total = weights.reduce((sum, weight) => sum + weight, 0);

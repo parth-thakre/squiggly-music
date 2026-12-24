@@ -5,7 +5,7 @@
 //
 // Entries are named by their entry ids, which are unique within a queue.
 
-export type QueueOp =
+type QueueOp =
   | { type: 'replace'; ids: string[] }
   | { type: 'remove'; from: number; count: number }
   | { type: 'insert'; at: number; ids: string[] }
@@ -60,18 +60,6 @@ export function planQueue(before: readonly string[], after: readonly string[]): 
     work.splice(i, 0, ...work.splice(from, 1));
   }
   return ops;
-}
-
-/** Applies the operations to a copy of the list, as the native player does to its queue. */
-export function applyQueue<T>(list: readonly T[], ops: readonly QueueOp[], item: (id: string) => T): T[] {
-  let work = [...list];
-  for (const op of ops) {
-    if (op.type === 'replace') work = op.ids.map(item);
-    else if (op.type === 'remove') work.splice(op.from, op.count);
-    else if (op.type === 'insert') work.splice(op.at, 0, ...op.ids.map(item));
-    else work.splice(op.to, 0, ...work.splice(op.from, 1));
-  }
-  return work;
 }
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);

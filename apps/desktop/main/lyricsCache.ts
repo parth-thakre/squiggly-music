@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
+import { readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Either, Schema } from 'effect';
 import type { Lyrics } from '../../../packages/core/contracts';
 import { LRCLIB_MATCHING } from '../../../packages/lyrics/lrclib';
+import { digest, jsonFiles, removeOtherAccounts, touch, trimOldest } from './accountFolder';
 import { writeAtomic } from './store';
 
 // Lyrics already looked up, kept on disk so a song played before shows its lyrics at once, while
@@ -15,8 +15,8 @@ import { writeAtomic } from './store';
 // lyrics added on the server or to LRCLIB since turn up. A lookup that fails, or the server out of
 // reach, falls back to what is kept however old. Failures aren't kept.
 const DAY = 86_400_000;
-export const FOUND_MS = 30 * DAY;
-export const NONE_MS = DAY;
+const FOUND_MS = 30 * DAY;
+const NONE_MS = DAY;
 // Songs kept: the least recently shown go first.
 const KEEP = 4000;
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -37,8 +37,6 @@ const LyricsSchema = Schema.Struct({
 const EntrySchema = Schema.Struct({ id: Schema.String, at: Time, lookup: Schema.Boolean, lyrics: Schema.NullOr(LyricsSchema), matching: Schema.optional(Schema.Number) });
 type Entry = Schema.Schema.Type<typeof EntrySchema>;
 
-const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
-
 // Whether a kept answer answers this request. Server lyrics always do. LRCLIB's only while lookups
 // are allowed. None does if LRCLIB isn't asked now, or was asked the way it is now: a miss from an
 // older way of matching is asked again.
@@ -46,8 +44,6 @@ const answers = (entry: Entry, lookup: boolean) => entry.lyrics ? entry.lyrics.s
   : !lookup || (entry.lookup && entry.matching === LRCLIB_MATCHING);
 
 const HOT_LYRICS = 32;
-const TOUCH_AFTER_MS = 3_600_000;
-const STAT_BATCH = 32;
 
 export class LyricsCache {
   private folder: string | null = null;
@@ -58,7 +54,7 @@ export class LyricsCache {
   private asking = new Map<string, Promise<{ lyrics: Lyrics | null; failed: unknown }>>();
   private writes = 0;
 
-  constructor(private base: string, private now = () => Date.now()) {}
+  constructor(private base: string) {}
 
   // Lyrics are kept for this account from now on; any other account's are removed.
   async bind(account: string) {
@@ -69,10 +65,8 @@ export class LyricsCache {
     this.hot.clear();
     this.files = null;
     const late = this.listedLate = new Set();
-    for (const other of await readdir(this.base).catch(() => [] as string[])) {
-      if (other !== name) await rm(join(this.base, other), { recursive: true, force: true }).catch(() => undefined);
-    }
-    const existing = (await readdir(folder).catch(() => [] as string[])).filter(file => file.endsWith('.json'));
+    await removeOtherAccounts(this.base, name);
+    const existing = await jsonFiles(folder);
     // A later bind (even to the same folder) has its own list; this one's is out of date.
     if (this.folder === folder && this.listedLate === late) { this.files = new Set([...existing, ...late]); this.listedLate = null; }
   }
@@ -106,10 +100,10 @@ export class LyricsCache {
     const task = (async () => {
       const kept = folder ? await this.read(folder, id) : null;
       const usable = kept && answers(kept, lookup) ? kept : null;
-      if (usable && (away || this.now() - usable.at < (usable.lyrics ? FOUND_MS : NONE_MS))) return { lyrics: usable.lyrics as Lyrics | null, failed: null };
+      if (usable && (away || Date.now() - usable.at < (usable.lyrics ? FOUND_MS : NONE_MS))) return { lyrics: usable.lyrics as Lyrics | null, failed: null };
       try {
         const lyrics = await ask();
-        if (folder) await this.write(folder, { id, at: this.now(), lookup, lyrics, ...(lookup ? { matching: LRCLIB_MATCHING } : {}) });
+        if (folder) await this.write(folder, { id, at: Date.now(), lookup, lyrics, ...(lookup ? { matching: LRCLIB_MATCHING } : {}) });
         return { lyrics, failed: null };
       } catch (error) {
         if (usable) return { lyrics: usable.lyrics as Lyrics | null, failed: error };
@@ -138,11 +132,7 @@ export class LyricsCache {
         this.noteFile(fileName);
         this.rememberHot(fileName, info.mtimeMs, info.size, decoded.right);
       }
-      // Shown again: last to be removed, non-blocking and throttled.
-      if (Date.now() - info.mtimeMs > TOUCH_AFTER_MS) {
-        const now = new Date();
-        void utimes(path, now, now).catch(() => undefined);
-      }
+      touch(path, info.mtimeMs);
       return decoded.right;
     } catch { return null; }
   }
@@ -158,23 +148,8 @@ export class LyricsCache {
     this.hot.delete(fileName);
     if (++this.writes % 50 === 0) await this.trim(folder);
   }
-  // Past KEEP songs, the least recently shown are removed.
-  async trim(folder = this.folder) {
-    if (!folder) return;
-    const names = this.files && folder === this.folder
-      ? [...this.files]
-      : (await readdir(folder).catch(() => [] as string[])).filter(name => name.endsWith('.json'));
-    if (names.length <= KEEP) return;
-    const dated: { name: string; at: number }[] = [];
-    for (let i = 0; i < names.length; i += STAT_BATCH) {
-      const chunk = names.slice(i, i + STAT_BATCH);
-      const stats = await Promise.all(chunk.map(async name => ({ name, at: await stat(join(folder, name)).then(info => info.mtimeMs, () => 0) })));
-      dated.push(...stats);
-    }
-    dated.sort((a, b) => a.at - b.at);
-    for (const { name } of dated.slice(0, dated.length - KEEP)) {
-      await rm(join(folder, name), { force: true }).catch(() => undefined);
-      if (folder === this.folder) { this.files?.delete(name); this.hot.delete(name); }
-    }
+  private async trim(folder: string) {
+    const names = this.files && folder === this.folder ? [...this.files] : await jsonFiles(folder);
+    await trimOldest(folder, names, KEEP, name => { if (folder === this.folder) { this.files?.delete(name); this.hot.delete(name); } });
   }
 }

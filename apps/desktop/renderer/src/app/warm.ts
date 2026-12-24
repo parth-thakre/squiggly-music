@@ -4,13 +4,13 @@ import { albumDetail, loadKept } from './library';
 // it opens shows, so by the click the page usually opens whole. Links say what they open with
 // data-warm: "artist:<id>" or "album:<id>". The requests are the pages' own, under the same keys.
 
-export function warmArtist(id: string, full = false) {
+function warmArtist(id: string, full = false) {
   void loadKept(`artist:${id}`, from => from.artist(id));
   // artistInfo hits external metadata agents (Last.fm/Deezer) on Navidrome; only warm it on
   // actual press intent, never on passive hover.
   if (full) void loadKept(`artistInfo:${id}`, from => from.artistInfo(id));
 }
-export const warmAlbum = (id: string) => void albumDetail(id);
+const warmAlbum = (id: string) => void albumDetail(id);
 
 const REST_MS = 250;
 function warmFrom(target: EventTarget | null, full: boolean) {

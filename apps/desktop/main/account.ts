@@ -7,7 +7,7 @@ import { JsonStore } from './store';
 // Keychain on macOS, the Secret Service keyring on Linux). Where the system has no real
 // encryption to offer (Linux without a keyring falls back to a key built into Chromium), nothing
 // is saved and the password stays in memory for the session. Disconnecting forgets it.
-export interface Encryption {
+interface Encryption {
   isEncryptionAvailable(): boolean;
   getSelectedStorageBackend?(): string;
   encryptString(text: string): Buffer;
@@ -22,14 +22,14 @@ const SavedSchema = Schema.NullOr(Schema.Struct({
 
 export class Account {
   private store: JsonStore<typeof SavedSchema.Type, typeof SavedSchema.Encoded>;
-  constructor(path: string, private encryption: Encryption, private platform: NodeJS.Platform = process.platform) {
+  constructor(path: string, private encryption: Encryption) {
     this.store = new JsonStore(path, SavedSchema, null);
   }
   load() { return this.store.load(); }
 
   get canRemember() {
     if (!this.encryption.isEncryptionAvailable()) return false;
-    const backend = this.platform === 'linux' ? this.encryption.getSelectedStorageBackend?.() ?? 'unknown' : null;
+    const backend = process.platform === 'linux' ? this.encryption.getSelectedStorageBackend?.() ?? 'unknown' : null;
     return backend !== 'basic_text' && backend !== 'unknown';
   }
   // The server and username of the saved sign-in, without the password.

@@ -45,7 +45,7 @@ export const DEFAULT_TOKENS: ThemeTokens = {
   density: 'comfortable', radius: 6, motion: 'full',
 };
 
-export interface Checked { tokens: ThemeTokens | null; errors: string[]; notes: string[] }
+interface Checked { tokens: ThemeTokens | null; errors: string[]; notes: string[] }
 
 const TOP = ['colors', 'type', 'density', 'radius', 'motion'];
 // Carried in theme files for people, not read here.
@@ -135,7 +135,7 @@ export function checkTokens(value: unknown): Checked {
 }
 
 // The selected-row tint, which text must also read on.
-export const tintOf = (colors: Pick<ThemeColors, 'ground' | 'ink' | 'line'>) => colors.line ?? blend(colors.ground, colors.ink, LINE_ALPHA);
+const tintOf = (colors: Pick<ThemeColors, 'ground' | 'ink' | 'line'>) => colors.line ?? blend(colors.ground, colors.ink, LINE_ALPHA);
 const ratio = (value: number) => `${(Math.floor(value * 10) / 10).toFixed(1)}:1`;
 
 // Moves each text colour until it reads on the ground and the selected row, and says what moved.
@@ -176,7 +176,7 @@ export function fontStack(name: string, role: 'display' | 'body') {
 export const isSerifDisplay = (name: string) => name.trim().toLowerCase() === 'young serif';
 
 // Built-in themes --------------------------------------------------------------------------------
-export interface ThemeDefinition { id: string; name: string; description: string; tokens: unknown }
+interface ThemeDefinition { id: string; name: string; description: string; tokens: unknown }
 export const BUILTIN_THEMES: ThemeDefinition[] = [
   { id: 'cover', name: 'Cover', description: 'The room takes its colours from the record that is playing.', tokens: {} },
   {

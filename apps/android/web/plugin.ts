@@ -34,10 +34,10 @@ export interface NativePlayback {
   // The entry playing is a kept file on the phone, and the player opened it.
   local?: boolean;
 }
-export interface NativeAccount { url: string; username: string; password: string }
+interface NativeAccount { url: string; username: string; password: string }
 export interface Posture { posture: 'flat' | 'flex'; top: number; bottom: number }
 
-export interface SquigglyPlugin {
+interface SquigglyPlugin {
   http(options: { id: number; url: string; method: string; headers: Record<string, string>; body?: string; timeoutMs: number; maxBytes: number }):
     Promise<{ status: number; headers: Record<string, string>; body: string }>;
   cancelHttp(options: { id: number }): Promise<void>;

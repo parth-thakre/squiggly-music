@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { nav } from './route';
 
+// The phone layout. The stylesheets repeat this query.
+export const isPhone = () => matchMedia('(max-width: 760px)').matches;
+
 // Hooks into the shell for actions that live in components.
 export const shell = { openNowPlaying: null as (() => void) | null };
 
@@ -9,7 +12,7 @@ export const shell = { openNowPlaying: null as (() => void) | null };
 // 374×360. Checking the screen as well as the window keeps split screen, pop-up windows, and small
 // browser windows on a phone or computer in their usual layout; the shape keeps phones out.
 // app.css repeats this query.
-export const COVER_SCREEN = '(max-width: 630px) and (max-height: 700px) and (max-device-width: 630px) and (max-device-height: 700px) and (min-device-aspect-ratio: 3/4) and (max-device-aspect-ratio: 4/3)';
+const COVER_SCREEN = '(max-width: 630px) and (max-height: 700px) and (max-device-width: 630px) and (max-device-height: 700px) and (min-device-aspect-ratio: 3/4) and (max-device-aspect-ratio: 4/3)';
 const cover = typeof matchMedia === 'function' ? matchMedia(COVER_SCREEN) : null;
 export const useCoverScreen = () => useSyncExternalStore(listener => {
   cover?.addEventListener('change', listener);
@@ -22,6 +25,6 @@ export const useCoverScreen = () => useSyncExternalStore(listener => {
 // screen always shows what's playing.
 export function showNowPlaying() {
   if (cover?.matches) return;
-  if (matchMedia('(max-width: 760px)').matches) shell.openNowPlaying?.();
+  if (isPhone()) shell.openNowPlaying?.();
   else nav.go({ view: 'queue' });
 }

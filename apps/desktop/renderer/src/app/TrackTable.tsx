@@ -305,23 +305,22 @@ export function TrackTable({
           keptMarks={keptMarks} handlers={handlers} />;
         const group = groupIndex?.byAt.get(index);
         if (!group) return row;
+        const words = group.record && <>
+          <Cover id={group.record.coverArt} name={group.record.name} size={160} className="queue-sleeve" />
+          <span className="queue-record-words">
+            <span className="queue-record-name">{group.record.name}</span>
+            <span className="queue-record-by">{group.record.sub}</span>
+          </span>
+        </>;
         const head = group.rule ? <li key={`group-${index}`} className="group-head rule" aria-hidden="true"
           style={windowed ? { position: 'absolute', top: slot(index, true) * ROW, left: 0, right: 0 } : undefined} />
         : group.record ? <li key={`group-${index}`} className="group-head group-record"
           style={windowed ? { position: 'absolute', top: slot(index, true) * ROW, left: 0, right: 0 } : undefined}>
           {group.record.id ? <button type="button" className="queue-record" data-warm={`album:${group.record.id}`}
             onClick={() => nav.go({ view: 'album', id: group.record!.id! })}>
-            <Cover id={group.record.coverArt} name={group.record.name} size={160} className="queue-sleeve" />
-            <span className="queue-record-words">
-              <span className="queue-record-name">{group.record.name}</span>
-              <span className="queue-record-by">{group.record.sub}</span>
-            </span>
+            {words}
           </button> : <div className="queue-record">
-            <Cover id={group.record.coverArt} name={group.record.name} size={160} className="queue-sleeve" />
-            <span className="queue-record-words">
-              <span className="queue-record-name">{group.record.name}</span>
-              <span className="queue-record-by">{group.record.sub}</span>
-            </span>
+            {words}
           </div>}
         </li> : <li key={`group-${index}`} className={`group-head${group.quiet ? ' quiet' : ''}`}
           style={windowed ? { position: 'absolute', top: slot(index, true) * ROW, left: 0, right: 0 } : undefined}>
@@ -372,6 +371,9 @@ const TrackRow = memo(function TrackRow({
   const name = splitTitle(track.title, album);
   const credit = track.artist !== albumArtist ? track.artist : null;
   const recordName = track.album ? splitTitle(track.album).main : '';
+  const recordLink = track.albumId && !isStation(track)
+    ? <button type="button" className="link" data-warm={`album:${track.albumId}`} onClick={() => nav.go({ view: 'album', id: track.albumId! })}>{recordName}</button>
+    : recordName;
   const classes = [isNow && 'now', hiddenHero && 'hidden-hero', played && 'played', isSelected && 'selected', unavailable && 'unavailable', drop].filter(Boolean).join(' ');
   const isLatinInitial = initial ? /^[A-Z#]$/.test(initial) : true;
   return <li data-key={rowKey} data-index={index} className={classes || undefined}
@@ -401,19 +403,13 @@ const TrackRow = memo(function TrackRow({
           <span className="song-lead" aria-hidden="true" />
         </span>
         {bookIndex ? (recordName || credit) && <span className="tracks-under">
-          {recordName && <span className="tracks-from">{track.albumId && !isStation(track)
-            ? <button type="button" className="link" data-warm={`album:${track.albumId}`} onClick={() => nav.go({ view: 'album', id: track.albumId! })}>{recordName}</button>
-            : recordName}</span>}
+          {recordName && <span className="tracks-from">{recordLink}</span>}
           {credit && <span className="credit tracks-by"><Credits text={credit} artistId={track.artistId} artists={track.artists} /></span>}
         </span>
-          : leadingCover ? recordName && <span className="credit">{track.albumId && !isStation(track)
-            ? <button type="button" className="link" data-warm={`album:${track.albumId}`} onClick={() => nav.go({ view: 'album', id: track.albumId! })}>{recordName}</button>
-            : recordName}</span>
+          : leadingCover ? recordName && <span className="credit">{recordLink}</span>
           : (credit || (showAlbum && recordName)) && <span className="song-sub">
             {credit && <span className="credit"><Credits text={credit} artistId={track.artistId} artists={track.artists} /></span>}
-            {showAlbum && recordName && <span className="album">{track.albumId && !isStation(track)
-              ? <button type="button" className="link" data-warm={`album:${track.albumId}`} onClick={() => nav.go({ view: 'album', id: track.albumId! })}>{recordName}</button>
-              : recordName}</span>}
+            {showAlbum && recordName && <span className="album">{recordLink}</span>}
           </span>}
       </span>
     </span>

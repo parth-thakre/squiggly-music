@@ -69,7 +69,7 @@ export function createDirectBridge(): DirectBridge {
   const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const startConnect = params.get('connect') === '1';
 
-  const demo = new SubsonicClient(DEMO_CONNECTION, metrics, {}, { fetch: demoFetch });
+  const demo = new SubsonicClient(DEMO_CONNECTION, metrics, demoFetch);
   let client: SubsonicClient | null = startConnect ? null : demo;
   let coverBase: string | null = client ? client.coverArtBase() : null;
   let serverName: string | null = client ? DEMO_SERVER_NAME : null;

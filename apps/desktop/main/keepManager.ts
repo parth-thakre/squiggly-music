@@ -15,7 +15,7 @@ import { keptFileName, type KeptStore, type Orphan } from './keptStore';
 // asked, first fetched. Each song is the original file (format=raw) as the server sent it,
 // written to a .part file, checked, synced, and renamed before the index names it.
 
-export interface KeepDeps {
+interface KeepDeps {
   store: KeptStore;
   // The original file's response (SubsonicClient.original). Its errors are the connector's own.
   open(trackId: string, signal: AbortSignal): Promise<Response>;
@@ -30,10 +30,6 @@ export interface KeepDeps {
   // Server songs in the player's queue now. Their files are not deleted until they leave it.
   inQueue(): ReadonlySet<string>;
   changed(kind: 'progress' | 'revision'): void;
-  now?(): number;
-  concurrency?: number;
-  headerTimeoutMs?: number;
-  idleTimeoutMs?: number;
 }
 
 interface Job extends KeptJob {
@@ -48,6 +44,9 @@ interface Job extends KeptJob {
   // Pauses in a row without a song kept: a server that answers pings but not downloads ends the keep.
   pauses: number;
 }
+const CONCURRENCY = 2;
+const HEADER_TIMEOUT_MS = 15_000;
+const IDLE_TIMEOUT_MS = 30_000;
 class LimitReached extends Error {}
 // Not shown: a keep that got no answer pauses without a message.
 const NO_HEADERS = 'The server did not start sending the song within 15 seconds.';
@@ -62,13 +61,8 @@ export class KeepManager {
   private active = new Set<Promise<void>>();
   private inFlightBytes = new Map<string, number>();
   private pending = new Map<string, Orphan>();
-  private readonly concurrency: number;
-  private readonly now: () => number;
 
-  constructor(private readonly d: KeepDeps) {
-    this.concurrency = d.concurrency ?? 2;
-    this.now = d.now ?? Date.now;
-  }
+  constructor(private readonly d: KeepDeps) {}
 
   state(dir: string | null): KeptState {
     const { store } = this.d;
@@ -120,7 +114,7 @@ export class KeepManager {
     // The record first, replacing an older one: songs only it listed are forgotten.
     const orphans = await store.setContainer({
       kind: request.kind, id: request.id, name: request.name, artist: request.artist, coverArt: request.coverArt,
-      trackIds: [...request.trackIds], keptAt: this.now(),
+      trackIds: [...request.trackIds], keptAt: Date.now(),
     });
     await this.removeFiles(orphans);
     const present = request.trackIds.filter(trackId => store.has(trackId)).length;
@@ -194,7 +188,6 @@ export class KeepManager {
     for (const [trackId] of this.pending) if (this.d.store.has(trackId)) this.pending.delete(trackId);
     await this.d.store.remove(ready);
   }
-  get pendingDeletes() { return this.pending.size; }
 
   // The server answers again: paused keeps go on.
   resumePaused() {
@@ -213,7 +206,7 @@ export class KeepManager {
 
   // The queue: the first job with work, song by song, then its covers.
   private pump() {
-    while (this.active.size < this.concurrency) {
+    while (this.active.size < CONCURRENCY) {
       const next = this.next();
       if (!next) break;
       const task = next.run().finally(() => { next.job.working--; this.active.delete(task); this.finishJobs(); this.pump(); });
@@ -318,7 +311,7 @@ export class KeepManager {
     const giveUp = () => { late = true; controller.abort(); };
     let headers: ReturnType<typeof setTimeout> | undefined;
     const opening = this.d.open(track.id, controller.signal);
-    const waited = new Promise<never>((_, reject) => { headers = setTimeout(() => { giveUp(); reject(new Unreachable(NO_HEADERS)); }, this.d.headerTimeoutMs ?? 15_000); });
+    const waited = new Promise<never>((_, reject) => { headers = setTimeout(() => { giveUp(); reject(new Unreachable(NO_HEADERS)); }, HEADER_TIMEOUT_MS); });
     let response: Response;
     try { response = await Promise.race([opening, waited]); }
     catch (error) {
@@ -348,8 +341,7 @@ export class KeepManager {
     started(part);
     let count = 0;
     let idle: ReturnType<typeof setTimeout> | undefined;
-    const idleMs = this.d.idleTimeoutMs ?? 30_000;
-    const kick = () => { clearTimeout(idle); idle = setTimeout(giveUp, idleMs); };
+    const kick = () => { clearTimeout(idle); idle = setTimeout(giveUp, IDLE_TIMEOUT_MS); };
     const counter = new Transform({
       transform: (chunk: Buffer, _encoding, done) => {
         count += chunk.byteLength;

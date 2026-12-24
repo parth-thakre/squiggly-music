@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { emptyAudio, emptyPlayer, listedDevice, type RepeatMode } from '../core/contracts';
+import { emptyAudio, emptyPlayer, listedDevice, type RepeatMode, QUEUE_LIMIT } from '../core/contracts';
 import { preceding, RESTART_AFTER, shuffleOrder } from '../core/playOrder';
 import { NativePlayer } from './native';
 import { clearPlayerSession } from './session';
-import { editQueue, QUEUE_LIMIT, relocateEntry, shuffleQueue } from './queue';
+import { editQueue, relocateEntry, shuffleQueue } from './queue';
 import type { HostMessage, HostRequest, PlayableTrack } from './protocol';
 
 // A standalone Node process keeps Chromium and its native libraries out of this

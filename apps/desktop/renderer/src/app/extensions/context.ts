@@ -19,7 +19,7 @@ import { addPage, openExtensionPage } from './pages';
 
 const views = new WeakMap<AppPlayerState, PlayerState>();
 // The public view of the player store, cached per store state so selectors see stable objects.
-export function playerView(state: AppPlayerState): PlayerState {
+function playerView(state: AppPlayerState): PlayerState {
   let view = views.get(state);
   if (!view) {
     view = {

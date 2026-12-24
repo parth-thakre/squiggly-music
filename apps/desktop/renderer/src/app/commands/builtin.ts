@@ -1,5 +1,5 @@
 import { resetLibraryCaches } from '../library';
-import { createPlaylist } from '../menu';
+import { createPlaylist, openSongDetails } from '../menu';
 import { current, getPlayer, isAway, optimisticVolume, player } from '../player';
 import { keptSupported } from '../keptState';
 import { registry, type Command } from '../registry';
@@ -20,9 +20,8 @@ import.meta.hot?.dispose(() => builtin.dispose());
 onCommandError(message => player.showError(message));
 
 export { shell } from '../nowPlaying';
-import { shell } from '../nowPlaying';
+import { isPhone, shell } from '../nowPlaying';
 
-const phone = () => matchMedia('(max-width: 760px)').matches;
 const desktop = () => !!window.squiggly;
 const playing = () => !!current(getPlayer());
 const fail = (error: string | null | undefined) => { if (error) player.showError(error); };
@@ -132,7 +131,6 @@ add({ id: 'radio-stop', title: 'Stop radio', category: 'Radio', when: () => !!ge
 // a record, and an artist to go to; every song has its details.
 import { firstArtistId } from '../credits';
 import { isStarred, setStarred } from '../favorites';
-import { openSongDetails } from '../menu';
 const playingSong = () => { const track = current(getPlayer()); return getPlayer().connected && track?.source === 'navidrome' ? track : undefined; };
 // The first credited artist, as the deck's credit links it.
 const playingArtist = () => { const track = playingSong(); return track && firstArtistId(track); };
@@ -161,7 +159,7 @@ add({
   id: 'mini-player', title: 'Switch to the mini player', category: 'View', when: desktop,
   async run() { const result = await window.squiggly!.window.toggleMini(); if (!result.ok) fail(result.error); },
 });
-add({ id: 'now-playing', title: 'Open now playing', category: 'View', when: () => phone() && playing() && !!shell.openNowPlaying, run: () => shell.openNowPlaying?.() });
+add({ id: 'now-playing', title: 'Open now playing', category: 'View', when: () => isPhone() && playing() && !!shell.openNowPlaying, run: () => shell.openNowPlaying?.() });
 
 // Library
 add({ id: 'refresh', title: 'Refresh the library', category: 'Library', when: () => getPlayer().connected && !isAway(), run: () => resetLibraryCaches() });

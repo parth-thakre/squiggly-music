@@ -1,14 +1,14 @@
-import { Effect, Either, Fiber, Option, type Duration } from 'effect';
+import { Effect, Either, Fiber, Option } from 'effect';
 import { AUTOPLAY_ASK, AUTOPLAY_SONGS, autoplayTurn, fallbackAsks, freshSongs, keepQueued, nearEnd, noAutoplay, RADIO_WAIT } from '../../../packages/core/autoplay';
 import type { AlbumDetail, AutoplayView, PlayerSnapshot, RadioSeed, RandomSongOptions, Track } from '../../../packages/core/contracts';
 
-export interface RadioClient {
+interface RadioClient {
   topSongs(artistId: string, count: number): Effect.Effect<Track[], Error>;
   album(id: string): Effect.Effect<AlbumDetail, Error>;
   similarSongs(id: string, count: number): Effect.Effect<Track[], Error>;
   randomSongs(options: RandomSongOptions): Effect.Effect<Track[], Error>;
 }
-export interface RadioShell<C extends RadioClient> {
+interface RadioShell<C extends RadioClient> {
   client(): C | null;
   player(): PlayerSnapshot;
   known(id: string): Track | undefined;
@@ -51,7 +51,7 @@ export class Radio<C extends RadioClient> {
   // Songs appended and not yet seen in a snapshot: the audio host names their entries, and its
   // reply can come before the snapshot that shows them.
   private marking: { before: Set<string>; ids: Set<string> } | null = null;
-  constructor(private shell: RadioShell<C>, private limit = 1000, private wait: Duration.DurationInput = RADIO_WAIT) {}
+  constructor(private shell: RadioShell<C>, private limit: number) {}
 
   get view(): { label: string } | null { return this.station?.view ?? null; }
   get autoplayView(): AutoplayView { return this.autoplayed; }
@@ -109,7 +109,7 @@ export class Radio<C extends RadioClient> {
       // Still out once the station has begun, the request is fill's; otherwise it's dropped.
       let handed = false;
       return yield* Effect.gen(function* () {
-        const early = yield* Fiber.join(asking).pipe(Effect.timeoutOption(radio.wait));
+        const early = yield* Fiber.join(asking).pipe(Effect.timeoutOption(RADIO_WAIT));
         const tracks = distinct([start, ...Option.getOrElse(early, () => [])]).slice(0, radio.limit);
         if (Option.isSome(early) && tracks.length < 2) return yield* Effect.fail(new Error('Your server found nothing similar to play. Radio needs artist information on the server.'));
         if (generation !== radio.generation || radio.shell.client() !== client) return yield* Effect.fail(new Error('Playback changed before the radio could start.'));
@@ -157,7 +157,8 @@ export class Radio<C extends RadioClient> {
   // up to 20 songs like the last entry that are not already queued. One request at a time; a last
   // entry that added nothing is not asked again for a minute. Returns the request, if one started.
   // Without a station, autoplay takes the snapshot instead.
-  topUp(now = Date.now()): Promise<unknown> | null {
+  topUp(): Promise<unknown> | null {
+    const now = Date.now();
     const station = this.station; const client = this.shell.client(); const player = this.shell.player();
     if (!station) return this.autoplay(now);
     if (station.topping || !client || player.engine !== 'ready' || player.currentIndex < 0) return null;

@@ -1,7 +1,7 @@
-import { Component, createElement, useId, useSyncExternalStore, type ErrorInfo, type ReactNode } from 'react';
+import { createElement, useId, useSyncExternalStore } from 'react';
 import type { Track } from '../../../../../../packages/core/contracts';
 import { registry, type DeckPlacement, type Section } from '../registry';
-import { openExtensionPage, reportExtensionError, useExtensionPages } from './pages';
+import { Boundary, openExtensionPage, useExtensionPages } from './pages';
 import { useExtensionList } from './runtime';
 
 // Where extensions show up outside their own pages: slots in the deck (ctx.deck.register), and
@@ -12,21 +12,6 @@ import { useExtensionList } from './runtime';
 const useDeckSlots = () => useSyncExternalStore(registry.deck.subscribe, registry.deck.all);
 const useSections = () => useSyncExternalStore(registry.sections.subscribe, registry.sections.all);
 
-// One slot's failure hides that slot, or puts a line in the section's place, and is reported in
-// Settings › Extensions. The rest of the deck carries on.
-class SlotBoundary extends Component<{ owner: string; what: string; fallback?(error: string): ReactNode; children: ReactNode }, { error: string | null }> {
-  state = { error: null as string | null };
-  static getDerivedStateFromError(error: unknown) { return { error: error instanceof Error ? error.message : String(error) }; }
-  componentDidCatch(error: unknown, _info: ErrorInfo) {
-    reportExtensionError(this.props.owner, `${this.props.what} failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  render() {
-    if (this.state.error !== null) return this.props.fallback?.(this.state.error) ?? null;
-    return this.props.children;
-  }
-}
-export { SlotBoundary as ExtensionSlotBoundary };
-
 // Every slot at one placement. The CSS bounds each box: one line for the quiet line, a few
 // lines' height for the others, with anything beyond hidden. Keyed by registration, so a
 // reloaded extension's slot starts fresh.
@@ -36,7 +21,7 @@ export function DeckSlots({ placement, track }: { placement: DeckPlacement; trac
   const here = slots.filter(slot => slot.placement === placement);
   if (!here.length) return null;
   return <>{here.map(slot => <div key={slot.serial} className={`deck-slot ${placement}`} data-slot={slot.id}>
-    <SlotBoundary owner={slot.owner ?? 'builtin'} what={`The deck slot “${slot.id}”`}>{createElement(slot.component, { track })}</SlotBoundary>
+    <Boundary owner={slot.owner ?? 'builtin'} what={`The deck slot “${slot.id}”`}>{createElement(slot.component, { track })}</Boundary>
   </div>)}</>;
 }
 
@@ -44,10 +29,10 @@ function ExtensionSection({ section }: { section: Section }) {
   const heading = useId();
   return <section className="shelf-section extension-section" aria-labelledby={heading} data-section={section.id}>
     <h2 id={heading}>{section.title}</h2>
-    <SlotBoundary owner={section.owner ?? 'builtin'} what={`The section “${section.title}”`}
+    <Boundary owner={section.owner ?? 'builtin'} what={`The section “${section.title}”`}
       fallback={error => <p className="note" role="alert">This section stopped working: {error}</p>}>
       {createElement(section.component)}
-    </SlotBoundary>
+    </Boundary>
   </section>;
 }
 

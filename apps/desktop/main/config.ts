@@ -7,7 +7,9 @@ import type { ConfigFiles, ThemeFile } from '../../../packages/core/contracts';
 // The user's config folder: keybindings, themes, and extensions, edited by hand and applied live.
 // Linux follows XDG (~/.config/squiggly); Windows uses %APPDATA%\Squiggly; macOS uses Application Support.
 // SQUIGGLY_CONFIG_DIR moves it in development builds only: extensions in it run inside the window.
-export function configDirectory(packaged: boolean, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
+export function configDirectory(packaged: boolean): string {
+  const { env, platform } = process;
+  const home = homedir();
   if (!packaged && env.SQUIGGLY_CONFIG_DIR) return env.SQUIGGLY_CONFIG_DIR;
   if (platform === 'win32') return join(env.APPDATA || join(home, 'AppData', 'Roaming'), 'Squiggly');
   if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'Squiggly');
@@ -16,7 +18,7 @@ export function configDirectory(packaged: boolean, platform: NodeJS.Platform = p
   return join(xdg && xdg.startsWith('/') ? xdg : join(home, '.config'), 'squiggly');
 }
 
-export const README = `Squiggly Music configuration
+const README = `Squiggly Music configuration
 =============================
 
 Everything in this folder is read by Squiggly while it runs. Save a file and the change
@@ -41,14 +43,14 @@ Guide: https://github.com/parth-thakre/squiggly-music/blob/main/docs/extensions.
 `;
 
 // Creates the folder and its layout. Existing files are never touched.
-export async function ensureConfigDirectory(dir: string): Promise<void> {
+async function ensureConfigDirectory(dir: string): Promise<void> {
   await mkdir(join(dir, 'themes'), { recursive: true });
   await writeFile(join(dir, 'README.txt'), README, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST') throw error;
   });
 }
 
-export const CONFIG_FILE_LIMIT = 256 * 1024;
+const CONFIG_FILE_LIMIT = 256 * 1024;
 const THEME_LIMIT = 200;
 const THEME_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
@@ -70,7 +72,7 @@ export async function readJson(path: string, label: string): Promise<{ value: un
 }
 
 // Keybindings and themes are passed on as parsed JSON. Checking what they contain is the renderer's job.
-export async function readConfigFiles(dir: string): Promise<ConfigFiles> {
+async function readConfigFiles(dir: string): Promise<ConfigFiles> {
   const errors: string[] = [];
   const keys = await readJson(join(dir, 'keybindings.json'), 'keybindings.json');
   let keybindings: unknown = null;
@@ -113,7 +115,6 @@ export class Watchers {
       } catch { /* Missing folder: armed on a later set(). */ }
     }
   }
-  get size() { return this.watchers.size; }
   close() { for (const watcher of this.watchers.values()) watcher.close(); this.watchers.clear(); }
 }
 
@@ -138,8 +139,8 @@ export class ConfigFolder {
     if (dir === this.dir && file && file !== 'keybindings.json' && file !== 'themes') return;
     this.soon.trigger();
   });
-  private soon: ReturnType<typeof debounce>;
-  constructor(readonly dir: string, debounceMs = 150) { this.soon = debounce(() => void this.refresh(), debounceMs); }
+  private soon = debounce(() => void this.refresh(), 150);
+  constructor(readonly dir: string) {}
 
   async start(): Promise<ConfigFiles> {
     await ensureConfigDirectory(this.dir);
@@ -147,7 +148,6 @@ export class ConfigFolder {
     return this.refresh();
   }
   private arm() { this.watchers.set([this.dir, join(this.dir, 'themes')]); }
-  get current() { return this.files; }
   read(): Promise<ConfigFiles> { return this.reading ?? Promise.resolve(this.files); }
   subscribe(listener: (files: ConfigFiles) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
 

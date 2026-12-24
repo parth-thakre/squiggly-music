@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isPhone } from '../nowPlaying';
 import { nav } from '../route';
 
 // Whether the command palette is open, and where focus goes when it closes. On phones it is a
@@ -10,7 +11,6 @@ let closed: (() => void) | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(listener => listener());
 export const usePaletteOpen = () => useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => open);
-export const isPhone = () => matchMedia('(max-width: 760px)').matches;
 
 export function openPalette() {
   if (open) return;

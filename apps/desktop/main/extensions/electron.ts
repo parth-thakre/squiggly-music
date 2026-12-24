@@ -24,7 +24,7 @@ function useUnpackedEsbuild() {
   if (existsSync(path)) process.env.ESBUILD_BINARY_PATH = path; else delete process.env.ESBUILD_BINARY_PATH;
 }
 
-const text = (value: unknown, limit = 256) => typeof value === 'string' && value.length > 0 && value.length <= limit ? value : null;
+const text = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 256 ? value : null;
 const invalid: Result = { ok: false, error: 'Invalid request.' };
 
 // observe: every list the window gets (diagnostics builds report load errors and on/off changes).

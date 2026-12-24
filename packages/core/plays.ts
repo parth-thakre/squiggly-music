@@ -9,12 +9,12 @@ export const finishThreshold = (duration: number, percent: PlayCountsAt = 50) =>
 // Finished plays that couldn't be reported because the server was out of reach, sent in order
 // once it answers again. Now playing ('started') is never kept: it means nothing later.
 export interface QueuedPlay { trackId: string; at: number }   // at: when the play finished, epoch ms
-export const MAX_QUEUED_PLAYS = 500;
+const MAX_QUEUED_PLAYS = 500;
 export type SendOutcome = 'sent' | 'unreachable' | 'refused';
 export interface QueuedPlays { account: string | null; plays: readonly QueuedPlay[] }
 
 // Appends, skipping an exact duplicate, and drops the oldest past the bound.
-export function queuePlay(queue: readonly QueuedPlay[], play: QueuedPlay): QueuedPlay[] {
+function queuePlay(queue: readonly QueuedPlay[], play: QueuedPlay): QueuedPlay[] {
   if (queue.some(item => item.trackId === play.trackId && item.at === play.at)) return [...queue];
   const next = [...queue, play];
   return next.length > MAX_QUEUED_PLAYS ? next.slice(next.length - MAX_QUEUED_PLAYS) : next;
@@ -29,7 +29,6 @@ export class PlayReports {
   // Bumped by bind (another account) and clear. A send that began before either is stale: its
   // play belongs to the account it was sent for, so it is never queued for the one bound now.
   #generation = 0;
-  private readonly now: () => number;
   constructor(private readonly d: {
     send(trackId: string, event: 'started' | 'finished', at?: number): Promise<SendOutcome>;
     away(): boolean;
@@ -37,12 +36,10 @@ export class PlayReports {
     load(): QueuedPlays;
     save(value: QueuedPlays): void;
     changed(count: number): void;
-    now?(): number;
   }) {
     const stored = d.load();
     this.#queue = [...stored.plays];
     this.#account = stored.account;
-    this.now = d.now ?? Date.now;
   }
   get size() { return this.#queue.length; }
 
@@ -56,7 +53,7 @@ export class PlayReports {
       if (outcome === 'unreachable' && generation === this.#generation) this.d.failed();
       return outcome === 'sent' && generation === this.#generation;
     }
-    const play = { trackId, at: this.now() };
+    const play = { trackId, at: Date.now() };
     if (this.d.away()) { this.push(play); return true; }
     const outcome = await this.d.send(trackId, 'finished', play.at);
     if (generation !== this.#generation) return false;

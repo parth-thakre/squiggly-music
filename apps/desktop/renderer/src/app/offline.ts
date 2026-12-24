@@ -1,6 +1,6 @@
 import type { Route } from './route';
 
-// Offline mode's page rules, kept pure so they can be tested. The server's state itself comes
+// Offline mode's page rules. The server's state itself comes
 // from the host (PlayerState.reach): the desktop's main process, the Android bridge, or the
 // browser build's bridge, each running packages/core/reach.ts.
 
@@ -17,5 +17,3 @@ export function pageFor(route: Route, away: boolean, keptSupported: boolean): 'p
   if (route.view === 'home') return keptSupported ? 'kept' : 'notice';
   return serverPages.has(route.view) ? 'notice' : 'page';
 }
-
-export { keptOnly } from '../../../../../packages/core/kept';

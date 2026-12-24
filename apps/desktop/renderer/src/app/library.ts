@@ -190,7 +190,7 @@ export function useResource<T>(key: string | null, loader: () => Promise<Result<
 // is simply dropped from the queue, so it can't undo edits that succeeded after it.
 
 export interface Entry { key: string; track: Track }
-export type PlaylistEdit =
+type PlaylistEdit =
   // Without `after`, the songs go at the end. With it (a drop into the list), they follow that
   // entry (null for the top), or land at `to` when that entry is gone.
   | { kind: 'add'; entries: Entry[]; after?: string | null; to?: number }
@@ -203,7 +203,7 @@ export type PlaylistEdit =
 interface Confirmed { playlist: Playlist; entries: Entry[] }
 // Where dropped songs go: after an entry (null for the top), or at `to` when that entry is gone.
 // null: at the end.
-export type Place = { after: string | null; to: number } | null;
+type Place = { after: string | null; to: number } | null;
 export interface PlaylistView {
   playlist: Playlist | null; tracks: Track[]; entries: Entry[];
   // Loading until the first read from the server; its error if that failed.
@@ -211,12 +211,11 @@ export interface PlaylistView {
   error: string | null; deleted: boolean; saving: boolean;
 }
 type Task = { edit: PlaylistEdit | { kind: 'sync' }; done(result: Result): void };
-type EditsApi = Pick<LibraryApi, 'playlist' | 'addToPlaylist' | 'removeFromPlaylist' | 'reorderPlaylist' | 'updatePlaylist' | 'deletePlaylist'>;
 
 let keys = 0;
 const entryOf = (track: Track): Entry => ({ key: `e${++keys}`, track });
 
-export function applyEdit(state: Confirmed, edit: PlaylistEdit | { kind: 'sync' }): Confirmed {
+function applyEdit(state: Confirmed, edit: PlaylistEdit | { kind: 'sync' }): Confirmed {
   switch (edit.kind) {
     case 'add': {
       if (edit.after === undefined) return { ...state, entries: [...state.entries, ...edit.entries] };
@@ -245,7 +244,7 @@ function rekey(tracks: Track[], known: Entry[]): Entry[] {
   return tracks.map(track => { const match = pools.get(track.id)?.shift(); return match ? { key: match.key, track } : entryOf(track); });
 }
 
-export class PlaylistEditor {
+class PlaylistEditor {
   private confirmed: Confirmed | null = null;
   private tasks: Task[] = [];
   private running = false;
@@ -255,7 +254,7 @@ export class PlaylistEditor {
   private view: PlaylistView;
   private readonly listeners = new Set<() => void>();
 
-  constructor(readonly id: string, private readonly source: EditsApi = api) { this.view = this.compute(); }
+  constructor(readonly id: string) { this.view = this.compute(); }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   get snapshot() { return this.view; }
@@ -328,7 +327,7 @@ export class PlaylistEditor {
   }
   private async read(known: Entry[]): Promise<Result> {
     invalidate(`playlist:${this.id}`);
-    const fresh = await load(`playlist:${this.id}`, () => this.source.playlist(this.id));
+    const fresh = await load(`playlist:${this.id}`, () => api.playlist(this.id));
     if (!fresh.ok) return fresh;
     this.confirmed = { playlist: fresh.value.playlist, entries: rekey(fresh.value.tracks, known) };
     this.loadError = null;
@@ -346,13 +345,13 @@ export class PlaylistEditor {
     let landed = null as PlaylistEdit | null;
     switch (edit.kind) {
       case 'add': request = this.addTo(base, edit, () => { landed = { kind: 'add', entries: edit.entries }; }); break;
-      case 'rename': request = this.source.updatePlaylist(this.id, { name: edit.name }); break;
-      case 'delete': request = this.source.deletePlaylist(this.id); break;
+      case 'rename': request = api.updatePlaylist(this.id, { name: edit.name }); break;
+      case 'delete': request = api.deletePlaylist(this.id); break;
       case 'remove': {
         if (!base) return { ok: false, error: 'The playlist is still loading. Try again in a moment.' };
         const drop = new Set(edit.keys);
         const indexes = base.entries.flatMap((e, i) => drop.has(e.key) ? [i] : []);
-        request = indexes.length ? this.source.removeFromPlaylist(this.id, indexes) : null;
+        request = indexes.length ? api.removeFromPlaylist(this.id, indexes) : null;
         break;
       }
       case 'move': {
@@ -360,7 +359,7 @@ export class PlaylistEditor {
         // The new order is built from the server's confirmed list, so songs removed there
         // (by an earlier edit or another device) are never written back.
         const next = applyEdit(base, edit).entries;
-        request = next.some((e, i) => e !== base.entries[i]) ? this.source.reorderPlaylist(this.id, next.map(e => e.track.id)) : null;
+        request = next.some((e, i) => e !== base.entries[i]) ? api.reorderPlaylist(this.id, next.map(e => e.track.id)) : null;
         break;
       }
     }
@@ -383,10 +382,10 @@ export class PlaylistEditor {
   // is written in the new order, built from the server's confirmed list as a move is.
   // `appended` is told when the songs are on the server, at the end, whatever happens next.
   private async addTo(base: Confirmed | null, edit: Extract<PlaylistEdit, { kind: 'add' }>, appended: () => void): Promise<Result> {
-    const added = await this.source.addToPlaylist(this.id, edit.entries.map(e => e.track.id));
+    const added = await api.addToPlaylist(this.id, edit.entries.map(e => e.track.id));
     if (!added.ok || edit.after === undefined || !base) return added;
     appended();
-    const placed = await this.source.reorderPlaylist(this.id, applyEdit(base, edit).entries.map(e => e.track.id));
+    const placed = await api.reorderPlaylist(this.id, applyEdit(base, edit).entries.map(e => e.track.id));
     return placed.ok ? placed : { ok: false, error: `The songs were added at the end. ${placed.error}` };
   }
   private compute(): PlaylistView {

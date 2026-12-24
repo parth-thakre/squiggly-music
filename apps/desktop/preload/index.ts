@@ -1,63 +1,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { StoredLibrary } from '../../../packages/core/stored';
+import { libraryCalls, storedCalls } from '../../../packages/core/libraryCalls';
 import type { AppSnapshot, ConfigApi, ConfigFiles, DesktopBridge, ExtensionInfo, ExtensionsApi, KeptApi, KeptProgress, LibraryApi, PlayReported, SystemMediaApi, SystemMediaState, UpdatesApi } from '../../../packages/core/contracts';
 
 // The main process validates every argument. Covers load through its credential-free squiggly-art scheme.
-type Method = Exclude<keyof LibraryApi, 'coverUrl'>;
-const call = (method: Method, ...args: unknown[]) => ipcRenderer.invoke(`squiggly:library:${method}`, args);
+// It also requires the lyricsLookup setting before contacting LRCLIB, and reports plays and saves
+// the queue itself; those calls exist for parity.
 const library: LibraryApi = {
-  albums: (type, offset, size, years) => call('albums', type, offset, size, ...(years ? [years] : [])),
-  album: id => call('album', id),
-  artists: () => call('artists'),
-  artist: id => call('artist', id),
-  playlists: () => call('playlists'),
-  playlist: id => call('playlist', id),
-  genres: () => call('genres'),
-  starred: () => call('starred'),
-  randomSongs: options => call('randomSongs', options),
-  tracks: (sort, offset, size, seed) => call('tracks', sort, offset, size, seed),
-  search: (query, options) => call('search', query, ...(options ? [options] : [])),
-  star: (target, id, starred) => call('star', target, id, starred),
-  createPlaylist: (name, trackIds) => call('createPlaylist', name, trackIds),
-  addToPlaylist: (playlistId, trackIds) => call('addToPlaylist', playlistId, trackIds),
-  updatePlaylist: (playlistId, changes) => call('updatePlaylist', playlistId, changes),
-  removeFromPlaylist: (playlistId, indexes) => call('removeFromPlaylist', playlistId, indexes),
-  reorderPlaylist: (playlistId, trackIds) => call('reorderPlaylist', playlistId, trackIds),
-  deletePlaylist: playlistId => call('deletePlaylist', playlistId),
-  similarSongs: (id, count) => call('similarSongs', id, count),
-  topSongs: (artistId, count) => call('topSongs', artistId, count),
-  // The main process also requires the lyricsLookup setting before contacting LRCLIB.
-  lyrics: (track, lookup) => call('lyrics', track, lookup),
-  // The desktop main process reports plays and saves the queue itself; these exist for parity.
-  reportPlay: (trackId, event) => call('reportPlay', trackId, event),
-  savedQueue: () => call('savedQueue'),
-  saveQueue: (trackIds, currentIndex, positionSeconds) => call('saveQueue', trackIds, currentIndex, positionSeconds),
-  rate: (target, id, rating) => call('rate', target, id, rating),
+  ...libraryCalls((method, args) => ipcRenderer.invoke(`squiggly:library:${method}`, args)),
   coverUrl: (coverArt, size) => `squiggly-art://cover/${encodeURIComponent(String(coverArt))}?size=${Math.min(1200, Math.max(32, Math.round(Number(size)) || 300))}`,
-  artistInfo: artistId => call('artistInfo', artistId),
-  songsByGenre: (genre, offset, size) => call('songsByGenre', genre, offset, size),
-  nowPlaying: () => call('nowPlaying'),
-  createShare: (ids, description, expiresAt) => call('createShare', ids, description ?? null, expiresAt ?? null),
-  shares: () => call('shares'),
-  deleteShare: id => call('deleteShare', id),
-  radioStations: () => call('radioStations'),
 };
 // The same requests, answered with what the main process kept from the last time (answerStore.ts).
-// The arguments go as library's do, so they name the same answer.
-const keptAnswer = (method: Method, ...args: unknown[]) => ipcRenderer.invoke('squiggly:library-stored', [method, args]);
-const stored: StoredLibrary = {
-  albums: (type, offset, size, years) => keptAnswer('albums', type, offset, size, ...(years ? [years] : [])),
-  album: id => keptAnswer('album', id),
-  artists: () => keptAnswer('artists'),
-  artist: id => keptAnswer('artist', id),
-  playlists: () => keptAnswer('playlists'),
-  genres: () => keptAnswer('genres'),
-  starred: () => keptAnswer('starred'),
-  topSongs: (artistId, count) => keptAnswer('topSongs', artistId, count),
-  lyrics: (track, lookup) => keptAnswer('lyrics', track, lookup),
-  artistInfo: artistId => keptAnswer('artistInfo', artistId),
-  radioStations: () => keptAnswer('radioStations'),
-};
+const stored = storedCalls((method, args) => ipcRenderer.invoke('squiggly:library-stored', [method, args]));
 // Push channels from the main process, as subscribe functions.
 function listen<T>(channel: string, listener: (value: T) => void) {
   const handler = (_event: Electron.IpcRendererEvent, value: T) => listener(value);

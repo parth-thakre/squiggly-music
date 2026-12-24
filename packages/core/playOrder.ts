@@ -17,11 +17,11 @@ export function following(index: number, length: number, repeat: RepeatMode, rea
   return repeat === 'all' ? 0 : -1;
 }
 
-// The index before `index`, or -1 at the front. Under repeat all the first song's previous is the last.
 // Past this many seconds into a song, Previous starts it again rather than going back a song, in
 // every build: the browser and Android's page (player.ts), the desktop's audio host, and Android's
 // notification (Media3's own default is the same three seconds).
 export const RESTART_AFTER = 3;
+// The index before `index`, or -1 at the front. Under repeat all the first song's previous is the last.
 export function preceding(index: number, length: number, repeat: RepeatMode): number {
   if (index < 0 || index >= length) return -1;
   if (index > 0) return index - 1;
@@ -30,12 +30,12 @@ export function preceding(index: number, length: number, repeat: RepeatMode): nu
 
 // A new order for a queue, as indexes into it. The current song and the songs before it (already
 // played) keep their places; the songs after it come in random order. With nothing current (-1)
-// the whole queue is shuffled. `random` returns [0, 1), like Math.random.
-export function shuffleOrder(length: number, current: number, random: () => number = Math.random): number[] {
+// the whole queue is shuffled.
+export function shuffleOrder(length: number, current: number): number[] {
   const order = Array.from({ length }, (_, i) => i);
   const first = Math.max(0, current + 1);
   for (let i = length - 1; i > first; i--) {
-    const j = Math.min(i, first + Math.floor(random() * (i - first + 1)));
+    const j = first + Math.floor(Math.random() * (i - first + 1));
     [order[i], order[j]] = [order[j], order[i]];
   }
   return order;

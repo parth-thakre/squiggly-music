@@ -17,7 +17,7 @@ const config: CapacitorConfig = {
     captureInput: false,
   },
   plugins: {
-    // Library requests go through CapacitorHttp.request() directly (bridge/nativeFetch.ts).
+    // Library requests go through the app's own plugin (apps/android/web/http.ts).
     // Leave the global fetch and XHR alone.
     CapacitorHttp: { enabled: false },
     // The page draws under the status and navigation bars and pads itself with

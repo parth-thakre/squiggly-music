@@ -66,7 +66,7 @@ export interface Command {
 // controls, or on the quiet line beside the signal path. The mini player shows quiet lines only.
 // Shown while a song is loaded; the component gets that song, and ctx.player.use for the rest.
 export type DeckPlacement = 'under-title' | 'under-controls' | 'quiet-line';
-export const DECK_PLACEMENTS: readonly DeckPlacement[] = ['under-title', 'under-controls', 'quiet-line'];
+const DECK_PLACEMENTS: readonly DeckPlacement[] = ['under-title', 'under-controls', 'quiet-line'];
 export interface DeckSlotProps { track: Track }
 export interface DeckSlot {
   id: string;
@@ -95,8 +95,11 @@ export class RegistryCollision extends Error {
 
 type Dispose = () => void;
 const OWNER = /^[a-z][a-z0-9._-]*$/;
-const namespaced = (owner: string, id: string) => {
+export const assertOwner = (owner: string) => {
   if (!OWNER.test(owner)) throw new Error(`“${owner}” is not a valid owner name. Use lowercase letters, digits, dots, dashes, or underscores.`);
+};
+const namespaced = (owner: string, id: string) => {
+  assertOwner(owner);
   if (!id || id.includes(':')) throw new Error(`“${id}” is not a valid id. The registry adds the owner prefix itself.`);
   return `${owner}:${id}`;
 };
@@ -165,7 +168,7 @@ const sections = listed<Section>('section', section => {
   section.title = section.title.trim().slice(0, 80);
 });
 
-export interface Scope {
+interface Scope {
   readonly owner: string;
   menu(item: MenuItem): Dispose;
   command(command: Command): Dispose;
