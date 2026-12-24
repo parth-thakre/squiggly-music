@@ -29,7 +29,8 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkBinaryPins, digest, downloads, fetchPinned, TAR } from './fetch-common.mjs';
+import { digest, downloads, fetchPinned } from './fetch-common.mjs';
+import { checkBinaryPins, TAR } from './runtime-pins.mjs';
 import { DLL, verifyBuild } from '../build/libmpv/recipe.mjs';
 
 const NODE_VERSION = 'v22.23.3';

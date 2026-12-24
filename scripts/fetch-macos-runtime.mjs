@@ -21,7 +21,8 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, closeSync, copyFileSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkBinaryPins, digest, downloads, fetchPinned, TAR } from './fetch-common.mjs';
+import { digest, downloads, fetchPinned } from './fetch-common.mjs';
+import { checkBinaryPins, TAR } from './runtime-pins.mjs';
 
 const NODE_VERSION = 'v22.23.3';
 const KOFFI_VERSION = '3.3.1';
