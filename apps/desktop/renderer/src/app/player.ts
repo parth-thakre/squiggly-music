@@ -288,7 +288,9 @@ if (desktop) {
 // so the change between songs is short. Streams come through the host's /api/stream,
 // which keeps the Navidrome credentials off the device. A station comes through /api/station,
 // which keeps its stream address on the host too.
-const stream = (track: Track, mp3 = false) => isStation(track) ? `/api/station?id=${encodeURIComponent(stationIdOf(track))}`
+// The website's copy of the app has no host and asks the server itself (bridge/directLibrary.ts).
+const stream = (track: Track, mp3 = false) => window.squigglyDirect ? window.squigglyDirect.streamUrl(track, mp3)
+  : isStation(track) ? `/api/station?id=${encodeURIComponent(stationIdOf(track))}`
   : `/api/stream?id=${encodeURIComponent(track.id)}${mp3 ? '&format=mp3' : ''}`;
 const web = local && !android ? { active: new Audio(), standby: new Audio() } : null;
 // Every real load is a new playback instance. Play reports belong to the instance, so
@@ -813,6 +815,15 @@ export const player = {
     set({ error: null, resumable: null });
     if (local) { station++; webLoad(chosen.start, { patch: { queue: chosen.items, entryIds: mint(chosen.items.length), radio } }); return true; }
     return report(await desktop!.playTracks(chosen.items.map(track => track.id), chosen.start)).ok;
+  },
+  // The website: puts a list on the deck without playing it. Nothing is downloaded until it plays.
+  cue(tracks: Track[], start: number) {
+    if (!web || !tracks.length || state.queue.length) return;
+    const element = web.active;
+    element.preload = 'none';
+    element.addEventListener('play', () => { element.preload = 'auto'; }, { once: true });
+    station++;
+    webLoad(start, { play: false, patch: { queue: tracks, entryIds: mint(tracks.length), radio: null, resumable: null } });
   },
   // Plays the seed, then songs like it, and keeps adding more as the queue runs low.
   // Artist and record radio start from one of their songs: asking the server for songs like

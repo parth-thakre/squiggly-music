@@ -6,6 +6,8 @@
 
 node_modules/
 out/
+# The website's copy of the app, from `npm run build:site`.
+/site/try/
 dist/
 .env
 .env.*
