@@ -26,9 +26,9 @@ const pathLine = (path: string) => { const line = path.replace(/[\u0000-\u001f\u
 // the file to wherever the server said, so it's written as artist/album/title instead.
 const serverPathLine = (path: string) => { const line = pathLine(path); return /^[/\\]|^[a-z][a-z0-9+.-]*:/i.test(line) ? '' : line; };
 
-export const NO_PATH_NOTE = '# Some songs had no path from the server. They are written as artist/album/title.suffix, relative to the music folder.';
+const NO_PATH_NOTE = '# Some songs had no path from the server. They are written as artist/album/title.suffix, relative to the music folder.';
 
-export function relativePath(entry: Pick<M3uEntry, 'artist' | 'album' | 'title' | 'suffix'>): string {
+function relativePath(entry: Pick<M3uEntry, 'artist' | 'album' | 'title' | 'suffix'>): string {
   const suffix = entry.suffix ? oneLine(entry.suffix).replace(/[^a-z0-9]/gi, '').toLowerCase() : '';
   return [segment(entry.artist, 'Unknown artist'), segment(entry.album, 'Unknown album'), segment(entry.title, 'Untitled') + (suffix ? `.${suffix}` : '')].join('/');
 }

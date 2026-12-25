@@ -3,7 +3,8 @@ import { Search } from 'lucide-react';
 import { registry, type Command } from '../registry';
 import { filterCommands } from './filter';
 import { keysFor, PALETTE, recentCommands, runCommand, useKeymap } from './keymap';
-import { closePalette, isPhone, usePaletteOpen } from './palette-state';
+import { isPhone } from '../nowPlaying';
+import { closePalette, usePaletteOpen } from './palette-state';
 
 // The command palette: a quiet list of everything the app can do, filtered as you type.
 // Keyboard first (arrows, Enter, Escape); a bottom sheet on phones. The library has its own

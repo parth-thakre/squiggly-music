@@ -1,4 +1,5 @@
 import type { ConnectOutcome, Connection, LibraryApi, Reachability, Result, Track } from '../../../../../packages/core/contracts';
+import { libraryCalls } from '../../../../../packages/core/libraryCalls';
 import { OUT_OF_REACH, PROBE_TIMEOUT, Reach, type ProbeOutcome } from '../../../../../packages/core/reach';
 
 /** What the website's copy of the app installs in place of a host (bridge/directInstall.ts). */
@@ -51,10 +52,9 @@ export function onDisconnected(listener: () => void): () => void {
   return () => { disconnectedListeners.delete(listener); };
 }
 
-type Fetch = typeof globalThis.fetch;
-async function requestWith<T>(fetcher: Fetch, path: string, init: RequestInit): Promise<{ status: number; result: Result<T> }> {
+async function request<T>(path: string, init: RequestInit): Promise<{ status: number; result: Result<T> }> {
   try {
-    const response = await fetcher(path, { credentials: 'same-origin', ...init });
+    const response = await fetch(path, { credentials: 'same-origin', ...init });
     const body: unknown = await response.json().catch(() => null);
     // Void results serialize without a value key; a failure may say the server gave no answer.
     if (body && typeof body === 'object' && 'ok' in body && (body.ok === true || (body.ok === false && 'error' in body && typeof body.error === 'string'))) {
@@ -64,47 +64,35 @@ async function requestWith<T>(fetcher: Fetch, path: string, init: RequestInit): 
     return { status: response.status, result: { ok: false, error: 'The preview server returned an unexpected response.' } };
   } catch { return { status: 0, result: { ok: false, error: 'Could not reach the preview server.' } }; }
 }
-const request = <T,>(path: string, init: RequestInit) => requestWith<T>((...args) => fetch(...args), path, init);
 const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 // Library calls and whether the server answers them. A call the host says got no answer asks the
 // reach machine to check (one confirming probe); once the server is away, calls are answered here
 // at once, without the host, until a probe gets an answer. The host itself being gone (status 0)
-// is the sign-in flow's business, not this. Built from a fetch so tests can give their own.
-export function createWebLibrary(fetcher: Fetch, options: { timers?: ConstructorParameters<typeof Reach>[0]['timers']; now?: () => number } = {}) {
-  const listeners = new Set<(state: Reachability) => void>();
-  const timers = options.timers ?? { set: (fn: () => void, ms: number) => setTimeout(fn, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
-  // The confirming probe, 8 seconds at most from the request to the end of its body. A host or
-  // connection that stops answering is no answer; the request is let go.
-  const probe = async (): Promise<ProbeOutcome> => {
-    const controller = new AbortController();
-    let timer: unknown = null;
-    const late = new Promise<ProbeOutcome>(resolve => { timer = timers.set(() => { controller.abort(); resolve({ kind: 'unreachable' }); }, PROBE_TIMEOUT); });
-    const asked = requestWith<unknown>(fetcher, '/api/albums', { ...post(['newest', 0, 1]), signal: controller.signal }).then(({ status, result }): ProbeOutcome =>
-      status === 0 || (!result.ok && result.unreachable) ? { kind: 'unreachable' } : { kind: 'answered' });
-    try { return await Promise.race([asked, late]); } finally { timers.clear(timer); }
-  };
-  const reach = new Reach({ probe, changed: state => listeners.forEach(listener => listener(state)), ...options });
-  async function call<T>(method: string, args: unknown[]): Promise<Result<T>> {
-    if (reach.state.away) return { ok: false, error: OUT_OF_REACH, unreachable: true };
-    const { status, result } = await requestWith<T>(fetcher, `/api/${method}`, post(args));
-    if (status === 401) notifySignedOut();
-    else if (status === 503 && !result.ok && result.error === notConnected) notifyDisconnected();
-    else if (!result.ok && result.unreachable) reach.failed();
-    return result;
-  }
-  const webReach = {
-    get: () => reach.state,
-    subscribe(listener: (state: Reachability) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
-    retry: (passive = false) => reach.retry(passive),
-    leave: () => reach.leave(),
-  };
-  return { call, webReach };
+// is the sign-in flow's business, not this.
+const reachListeners = new Set<(state: Reachability) => void>();
+// The confirming probe, 8 seconds at most from the request to the end of its body. A host or
+// connection that stops answering is no answer; the request is let go.
+async function probe(): Promise<ProbeOutcome> {
+  const signal = AbortSignal.timeout(PROBE_TIMEOUT);
+  const { status, result } = await request<unknown>('/api/albums', { ...post(['newest', 0, 1]), signal });
+  return signal.aborted || status === 0 || (!result.ok && result.unreachable) ? { kind: 'unreachable' } : { kind: 'answered' };
 }
-const web = createWebLibrary((...args) => fetch(...args));
-const call = web.call;
+const reach = new Reach({ probe, changed: state => reachListeners.forEach(listener => listener(state)) });
+async function call<T>(method: string, args: unknown[]): Promise<Result<T>> {
+  if (reach.state.away) return { ok: false, error: OUT_OF_REACH, unreachable: true };
+  const { status, result } = await request<T>(`/api/${method}`, post(args));
+  if (status === 401) notifySignedOut();
+  else if (status === 503 && !result.ok && result.error === notConnected) notifyDisconnected();
+  else if (!result.ok && result.unreachable) reach.failed();
+  return result;
+}
 /** Whether this page's server answers. The page subscribes to show the notice and stop asking. */
-export const webReach = direct?.reach ?? web.webReach;
+export const webReach = direct?.reach ?? {
+  subscribe(listener: (state: Reachability) => void) { reachListeners.add(listener); return () => { reachListeners.delete(listener); }; },
+  retry: (passive = false) => reach.retry(passive),
+  leave: () => reach.leave(),
+};
 
 export interface WebSessionStatus {
   /** The host has a password. */
@@ -156,38 +144,7 @@ export const webSession = direct?.session ?? {
 };
 
 export const previewLibrary: LibraryApi = direct?.library ?? {
-  albums: (type, offset, size, years) => call('albums', years ? [type, offset, size, years] : [type, offset, size]),
-  album: id => call('album', [id]),
-  artists: () => call('artists', []),
-  artist: id => call('artist', [id]),
-  playlists: () => call('playlists', []),
-  playlist: id => call('playlist', [id]),
-  genres: () => call('genres', []),
-  starred: () => call('starred', []),
-  randomSongs: options => call('randomSongs', [options]),
-  tracks: (sort, offset, size, seed) => call('tracks', [sort, offset, size, seed]),
-  search: (query, options) => call('search', options ? [query, options] : [query]),
-  star: (target, id, starred) => call('star', [target, id, starred]),
-  createPlaylist: (name, trackIds) => call('createPlaylist', [name, trackIds]),
-  addToPlaylist: (playlistId, trackIds) => call('addToPlaylist', [playlistId, trackIds]),
-  updatePlaylist: (playlistId, changes) => call('updatePlaylist', [playlistId, changes]),
-  removeFromPlaylist: (playlistId, indexes) => call('removeFromPlaylist', [playlistId, indexes]),
-  reorderPlaylist: (playlistId, trackIds) => call('reorderPlaylist', [playlistId, trackIds]),
-  deletePlaylist: playlistId => call('deletePlaylist', [playlistId]),
-  similarSongs: (id, count) => call('similarSongs', [id, count]),
-  topSongs: (artistId, count) => call('topSongs', [artistId, count]),
-  // The lookup setting lives in the browser; the dev server only contacts LRCLIB when it is true.
-  lyrics: (track, lookup) => call('lyrics', [{ id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration }, lookup]),
-  reportPlay: (trackId, event) => call('reportPlay', [trackId, event]),
-  savedQueue: () => call('savedQueue', []),
-  saveQueue: (trackIds, currentIndex, positionSeconds) => call('saveQueue', [trackIds, currentIndex, positionSeconds]),
-  rate: (target, id, rating) => call('rate', [target, id, rating]),
+  // The lyrics lookup setting lives in the browser; the dev server only contacts LRCLIB when it is true.
+  ...libraryCalls(call),
   coverUrl: (coverArt, size) => `/api/cover?id=${encodeURIComponent(coverArt)}&size=${Math.round(size)}`,
-  artistInfo: artistId => call('artistInfo', [artistId]),
-  songsByGenre: (genre, offset, size) => call('songsByGenre', [genre, offset, size]),
-  nowPlaying: () => call('nowPlaying', []),
-  createShare: (ids, description, expiresAt) => call('createShare', [ids, description ?? null, expiresAt ?? null]),
-  shares: () => call('shares', []),
-  deleteShare: id => call('deleteShare', [id]),
-  radioStations: () => call('radioStations', []),
 };

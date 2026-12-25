@@ -16,7 +16,7 @@ let userValue: unknown = null;
 let sourceErrors: string[] = [];
 let browserText = '';
 
-export interface KeymapState {
+interface KeymapState {
   keymap: Keymap;
   // Problems with the file or stored text as a whole, then with its entries.
   errors: string[];
@@ -55,7 +55,6 @@ if (fileBacked) {
   addEventListener('storage', event => { if (event.key === STORAGE) { readBrowser(); rebuild(); } });
 }
 
-export const getKeymap = () => state;
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 export const useKeymap = () => useSyncExternalStore(subscribe, () => state);
 

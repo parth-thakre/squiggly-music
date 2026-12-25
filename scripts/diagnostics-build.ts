@@ -3,7 +3,7 @@
 // version is a prerelease (0.3.0-beta.1). A stable version with either one set fails the build, so
 // a stable release can't be made with diagnostics in it (docs/packaging.md, "Beta builds").
 
-export interface DiagnosticsTarget { url: string; token: string }
+interface DiagnosticsTarget { url: string; token: string }
 
 // Written into every diagnostics build with its build facts, and into nothing else, so
 // scripts/release-checksums.mjs can refuse to publish one. Keep it equal to MARKER in
@@ -11,7 +11,7 @@ export interface DiagnosticsTarget { url: string; token: string }
 export const DIAGNOSTICS_MARKER = 'squiggly-diagnostics-build';
 
 // A prerelease has a hyphen before any build metadata: 0.3.0-beta.1 does, 0.3.0 and 0.3.0+ci-7 don't.
-export const isPrerelease = (version: string) => version.split('+')[0].includes('-');
+const isPrerelease = (version: string) => version.split('+')[0].includes('-');
 
 // The collector's URL and token for this build, or null for a build without diagnostics. Empty
 // values count as unset, so CI can pass an empty secret for a stable tag. Throws on a stable

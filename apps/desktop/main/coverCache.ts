@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
+import { digest, removeOtherAccounts } from './accountFolder';
 import { writeAtomic } from './store';
 
 // The server's sleeves, kept on disk at each size asked for, so a page seen before shows its
@@ -12,14 +12,13 @@ import { writeAtomic } from './store';
 // A sleeve is reused for FRESH_MS, then asked for again, so one changed on the server turns up.
 // Past MAX_BYTES, the sleeves shown longest ago go first.
 const DAY = 86_400_000;
-export const FRESH_MS = 14 * DAY;
-export const MAX_BYTES = 300 * 1024 * 1024;
+const FRESH_MS = 14 * DAY;
+const MAX_BYTES = 300 * 1024 * 1024;
 // A sleeve bigger than this isn't kept (the largest asked for is 1200 px).
 const MAX_FILE = 4 * 1024 * 1024;
 const TYPE = /^image\/[a-z0-9.+-]{1,40}$/;
 
-export interface Sleeve { bytes: Uint8Array<ArrayBuffer>; contentType: string }
-const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
+interface Sleeve { bytes: Uint8Array<ArrayBuffer>; contentType: string }
 const ENTRY = /^([0-9a-f]{32})-(\d{1,5})$/;
 interface EntryMeta { at: number; size: number }
 
@@ -33,7 +32,7 @@ export class CoverCache {
   private totalBytes = 0;
   private indexed = false;
 
-  constructor(private base: string, private now = () => Date.now(), private maxBytes = MAX_BYTES) {}
+  constructor(private base: string) {}
 
   // Sleeves are kept for this account from now on; any other account's are removed.
   async bind(account: string) {
@@ -44,9 +43,7 @@ export class CoverCache {
     this.meta.clear();
     this.totalBytes = 0;
     this.indexed = false;
-    for (const other of await readdir(this.base).catch(() => [] as string[])) {
-      if (other !== name) await rm(join(this.base, other), { recursive: true, force: true }).catch(() => undefined);
-    }
+    await removeOtherAccounts(this.base, name);
     const names = await readdir(folder).catch(() => [] as string[]);
     if (this.folder !== folder) return;
     for (const entry of names) {
@@ -80,6 +77,8 @@ export class CoverCache {
     if (sizes) { sizes.delete(size); if (!sizes.size) this.byId.delete(hash); }
   }
 
+  // A kept sleeve at this size while it's fresh, or null. The file is a line, "<content type> <when
+  // it was fetched, in ms>", and then the image.
   private async readEntry(folder: string, hash: string, size: number): Promise<Sleeve | null> {
     const name = `${hash}-${size}`;
     const path = join(folder, name);
@@ -94,7 +93,7 @@ export class CoverCache {
       const newline = file.indexOf(10);
       const [contentType = '', at = ''] = newline > 0 ? file.subarray(0, newline).toString('utf8').split(' ') : [];
       if (!TYPE.test(contentType) || !/^\d{1,15}$/.test(at) || newline + 1 >= file.length) return null;
-      if (this.now() - Number(at) > FRESH_MS) return null;
+      if (Date.now() - Number(at) > FRESH_MS) return null;
       // Shown again: last to be removed. Updated in memory immediately; disk mtime refreshes in the background.
       const nowMs = Date.now();
       if (this.folder === folder) {
@@ -109,16 +108,6 @@ export class CoverCache {
       this.forgetEntry(folder, hash, size);
       return null;
     }
-  }
-
-  // A kept sleeve at this size while it's fresh, or null. The file is a line, "<content type> <when
-  // it was fetched, in ms>", and then the image.
-  async read(id: string, size: number): Promise<Sleeve | null> {
-    const folder = this.folder;
-    if (!folder) return null;
-    const hash = digest(id);
-    if (this.indexed && !this.byId.get(hash)?.has(size)) return null;
-    return this.readEntry(folder, hash, size);
   }
 
   // The smallest kept sleeve on disk at or above `size`, so thumbnails and palettes reuse a larger
@@ -147,7 +136,7 @@ export class CoverCache {
     const hash = digest(id);
     const name = `${hash}-${size}`;
     const path = join(folder, name);
-    const payload = Buffer.concat([Buffer.from(`${sleeve.contentType} ${this.now()}\n`), Buffer.from(sleeve.bytes)]);
+    const payload = Buffer.concat([Buffer.from(`${sleeve.contentType} ${Date.now()}\n`), Buffer.from(sleeve.bytes)]);
     const wrote = await writeAtomic(path, payload).then(() => true, () => false);
     if (!wrote) return;
     // Signed out or switched accounts while writing: it isn't this account's to keep.
@@ -162,8 +151,7 @@ export class CoverCache {
   }
 
   // Past the limit, the sleeves shown longest ago are removed.
-  async trim(folder = this.folder) {
-    if (!folder) return;
+  private async trim(folder: string) {
     const names = this.indexed && folder === this.folder
       ? [...this.byId.entries()].flatMap(([hash, sizes]) => [...sizes].map(size => `${hash}-${size}`))
       : await readdir(folder).catch(() => [] as string[]);
@@ -189,10 +177,10 @@ export class CoverCache {
     }).filter((file): file is { name: string; at: number; size: number } => file !== null);
     let total = kept.reduce((sum, file) => sum + file.size, 0);
     this.totalBytes = total;
-    if (total <= this.maxBytes) return;
+    if (total <= MAX_BYTES) return;
     kept.sort((a, b) => a.at - b.at);
     for (const file of kept) {
-      if (total <= this.maxBytes) break;
+      if (total <= MAX_BYTES) break;
       total -= file.size;
       const match = ENTRY.exec(file.name);
       if (match) this.forgetEntry(folder, match[1], Number(match[2]));

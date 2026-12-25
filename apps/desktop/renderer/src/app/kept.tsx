@@ -11,8 +11,6 @@ import { showNowPlaying } from './nowPlaying';
 import { KeptMark } from './keptMark';
 import './kept.css';
 
-export { KeptMark };
-
 // Keep on this device: the Kept page, the notice while the server is out of reach, the Keep
 // control on records, playlists, and mixes, the kept mark, and Settings › Kept.
 

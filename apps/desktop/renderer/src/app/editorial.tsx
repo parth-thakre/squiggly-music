@@ -2,6 +2,7 @@ import { ChevronDown } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { Track } from '../../../../../packages/core/contracts';
 import { kHz } from './ui';
+import { isPhone } from './nowPlaying';
 
 // Shared editorial helpers and primitives: the hand-drawn organic squiggle geometry (for both the
 // seek bar and section divider rule), dynamic display-title sizing, inline sort dropdown, and
@@ -52,7 +53,7 @@ export function squiggleTurns(width: number, seed: string, pace = 8.5): Squiggle
   return points;
 }
 
-export function squiggleSvgPath(points: readonly SquigglePoint[], mid: number, amp: number): string {
+function squiggleSvgPath(points: readonly SquigglePoint[], mid: number, amp: number): string {
   const n = (v: number) => +v.toFixed(2);
   let d = `M${n(points[0].x)} ${n(mid - points[0].y * amp)}`;
   for (let i = 1; i < points.length; i++) {
@@ -101,7 +102,7 @@ export function FitTitle({ children, className, sizes = [110, 96, 84, 72], wrapp
     let lastWidth = -1, lastLimit = -1;
     const fit = (force = false) => {
       // On narrow phones let the responsive CSS handle sizing.
-      if (typeof matchMedia === 'function' && matchMedia('(max-width: 760px)').matches) {
+      if (isPhone()) {
         node.style.fontSize = '';
         node.style.whiteSpace = '';
         lastWidth = -1; lastLimit = -1;

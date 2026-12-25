@@ -15,8 +15,8 @@ import { useSyncExternalStore } from 'react';
 import type { ThemeFile } from '../../../../../../packages/core/contracts';
 import { configApi, watchConfig } from '../config';
 import type { Palette } from '../palette';
-import { RegistryCollision } from '../registry';
-import { BUILTIN_THEMES, checkTokens, DEFAULT_TOKENS, fontStack, isSerifDisplay, tintOf, type ThemeTokens } from './tokens';
+import { assertOwner, RegistryCollision } from '../registry';
+import { BUILTIN_THEMES, checkTokens, DEFAULT_TOKENS, fontStack, isSerifDisplay, type ThemeTokens } from './tokens';
 
 export type { ThemeTokens } from './tokens';
 export interface ThemeInput { id: string; name: string; description?: string; tokens: unknown }
@@ -28,14 +28,13 @@ export interface Theme {
   notes: string[];
 }
 const ID = /^[a-z0-9][a-z0-9._-]*$/;
-export class ThemeError extends Error {
+class ThemeError extends Error {
   constructor(readonly problems: string[], name: string) {
     super(`The theme “${name}” can't be used. ${problems.join(' ')}`);
     this.name = 'ThemeError';
   }
 }
 
-const OWNER = /^[a-z][a-z0-9._-]*$/;
 const COVER = 'builtin:cover';
 const SELECTED = 'squiggly.theme';
 
@@ -64,7 +63,7 @@ let userProblems: string[] = [];
 const extensionThemes = new Map<string, Theme>();
 let chosen = (() => { try { return localStorage.getItem(SELECTED) ?? COVER; } catch { return COVER; } })();
 
-export interface ThemeState {
+interface ThemeState {
   themes: Theme[];
   // What the user picked, and what is showing (Cover when the pick isn't available).
   chosen: string;
@@ -95,7 +94,7 @@ export function selectTheme(id: string) {
 }
 
 export function registerTheme(input: ThemeInput, owner: string): () => void {
-  if (!OWNER.test(owner)) throw new Error(`“${owner}” is not a valid owner name. Use lowercase letters, digits, dots, dashes, or underscores.`);
+  assertOwner(owner);
   const { theme, problems } = make(input, owner, 'extension');
   if (!theme) throw new ThemeError(problems, typeof input?.name === 'string' ? input.name : String(input?.id));
   const live = extensionThemes.get(theme.id) ?? [...builtins, ...userThemes].find(other => other.id === theme.id);
@@ -106,7 +105,7 @@ export function registerTheme(input: ThemeInput, owner: string): () => void {
 }
 
 // Themes folder (desktop). Each file is checked on its own, so one bad file never hides the rest.
-export function loadUserThemes(files: ThemeFile[], errors: string[] = []) {
+function loadUserThemes(files: ThemeFile[], errors: string[] = []) {
   const themes: Theme[] = [], problems: string[] = [...errors];
   for (const file of files) {
     const label = `themes/${file.id}.json`;
@@ -125,11 +124,11 @@ export function themePalette(theme: Theme): Palette | null {
   if (colors === 'cover') return null;
   return { ground: colors.ground, ink: colors.ink, soft: colors.soft, accent: colors.accent, accentText: colors.accentText, line: colors.line ?? undefined };
 }
-export const selectedRowOf = (theme: Theme) => theme.tokens.colors === 'cover' ? null : tintOf(theme.tokens.colors);
 
 // Type, spacing, corners, and motion go on the document root; colours stay on the room, where
 // the cover palette has always been applied.
-export function applyTheme(theme: Theme, root: HTMLElement = document.documentElement) {
+export function applyTheme(theme: Theme) {
+  const root = document.documentElement;
   const { type, density, radius, motion } = theme.tokens;
   const text = type.size / DEFAULT_TOKENS.type.size;
   root.style.setProperty('--font-display', fontStack(type.display, 'display'));

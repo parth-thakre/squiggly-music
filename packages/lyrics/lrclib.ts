@@ -2,7 +2,6 @@ import { Effect, Schedule, Schema } from 'effect';
 import type { Lyrics, LyricsQuery } from '../core/contracts';
 import { attachSpaces, type LyricLines, lineSpan, round, timeWords, weightOf } from './words';
 
-export type { LyricLines };
 const seconds = (minutes: string, whole: string, fraction: string | undefined) => Number(minutes) * 60 + Number(whole) + (fraction ? Number(`0.${fraction}`) : 0);
 type Timed = { start: number; text: string; words: { start: number; end: number | null; text: string }[] | null };
 
@@ -98,12 +97,12 @@ const RecordSchema = Schema.Struct({
 });
 const SearchSchema = Schema.Array(RecordSchema).pipe(Schema.maxItems(100));
 type LrclibRecord = Schema.Schema.Type<typeof RecordSchema>;
-export const lrclibUserAgent = 'Squiggly Music (https://github.com/parth-thakre)';
+const lrclibUserAgent = 'Squiggly Music (https://github.com/parth-thakre)';
 // Which way of matching songs found an answer of none. Raise it when matching finds more, so
 // misses kept on a computer (main/lyricsCache.ts) are asked again rather than trusted for a day.
 // 2: the lead artist alone, with no record, when the full credit finds nothing.
 export const LRCLIB_MATCHING = 2;
-export interface LrclibOptions { baseUrl?: string; fetch?: typeof globalThis.fetch }
+const API = 'https://lrclib.net/api';
 class LookupError extends Error {}
 class BusyError extends LookupError {}
 const failed = 'Lyrics lookup failed. Try again later.';
@@ -124,11 +123,10 @@ function pickResult(query: LyricsQuery, records: readonly LrclibRecord[]): Lyric
   return found.find(lyrics => lyrics.synced) ?? found[0] ?? null;
 }
 
-export function lrclibLyrics(query: LyricsQuery, options: LrclibOptions = {}): Effect.Effect<Lyrics | null, Error> {
-  const base = (options.baseUrl ?? 'https://lrclib.net').replace(/\/+$/, '');
+export function lrclibLyrics(query: LyricsQuery, fetcher: typeof fetch = fetch): Effect.Effect<Lyrics | null, Error> {
   const request = (path: string, params: Record<string, string>) => Effect.tryPromise({
     try: async signal => {
-      const response = await (options.fetch ?? fetch)(`${base}/api/${path}?${new URLSearchParams(params)}`, {
+      const response = await fetcher(`${API}/${path}?${new URLSearchParams(params)}`, {
         headers: { 'user-agent': lrclibUserAgent, accept: 'application/json' }, signal, redirect: 'error',
       });
       const reader = response.body?.getReader();

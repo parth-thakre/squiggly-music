@@ -9,10 +9,11 @@ import { ONLINE, type Reachability } from './contracts';
 // at once without asking the server, so the only way back is a probe that is answered: the timer
 // every 30 seconds, Retry, or a passive check when the page regains focus or the network.
 export type ProbeOutcome = { kind: 'answered'; name?: string } | { kind: 'unreachable' } | { kind: 'refused'; error: string };
-export const PROBE_EVERY = 30_000, PROBE_TIMEOUT = 8_000, PASSIVE_GAP = 5_000, LAUNCH_WAIT = 4_000;
+export const PROBE_TIMEOUT = 8_000, LAUNCH_WAIT = 4_000;
+const PROBE_EVERY = 30_000, PASSIVE_GAP = 5_000;
 export const OUT_OF_REACH = 'Your server is out of reach. Try again when it is back.';
 
-export interface ReachDeps {
+interface ReachDeps {
   // The host enforces PROBE_TIMEOUT; a timeout is 'unreachable'.
   probe(): Promise<ProbeOutcome>;
   // Only on a real change of a field.
@@ -21,25 +22,16 @@ export interface ReachDeps {
   returned?(outcome: ProbeOutcome): void;
   // A probe while away was answered, but refused (the account no longer signs in, say).
   refused?(error: string): void;
-  now?(): number;
-  timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
 }
-
-const realTimers = { set: (fn: () => void, ms: number) => setTimeout(fn, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
 export class Reach {
   #state: Reachability = ONLINE;
   #probing: Promise<ProbeOutcome> | null = null;
-  #timer: unknown = null;
+  #timer: ReturnType<typeof setTimeout> | null = null;
   #generation = 0;
   #disposed = false;
-  private readonly now: () => number;
-  private readonly timers: NonNullable<ReachDeps['timers']>;
 
-  constructor(private readonly deps: ReachDeps) {
-    this.now = deps.now ?? Date.now;
-    this.timers = deps.timers ?? realTimers;
-  }
+  constructor(private readonly deps: ReachDeps) {}
 
   get state(): Reachability { return this.#state; }
 
@@ -52,7 +44,7 @@ export class Reach {
   // Away at once, with no confirming probe: at launch, when the saved server didn't answer in time.
   enter({ probeNow = false }: { probeNow?: boolean } = {}) {
     if (this.#disposed) return;
-    const now = this.now();
+    const now = Date.now();
     this.#generation++;
     this.#probing = null;
     this.set({ away: true, since: this.#state.since ?? now, checking: false, checkedAt: this.#state.checkedAt });
@@ -65,7 +57,7 @@ export class Reach {
   async retry(passive = false): Promise<ProbeOutcome | null> {
     if (this.#disposed || !this.#state.away) return null;
     if (this.#probing) return this.#probing;
-    if (passive && this.#state.checkedAt !== null && this.now() - this.#state.checkedAt < PASSIVE_GAP) return null;
+    if (passive && this.#state.checkedAt !== null && Date.now() - this.#state.checkedAt < PASSIVE_GAP) return null;
     this.clearTimer();
     return this.probe(true);
   }
@@ -86,7 +78,7 @@ export class Reach {
     const running = this.deps.probe().catch((): ProbeOutcome => ({ kind: 'unreachable' })).then(outcome => {
       if (generation !== this.#generation || this.#disposed) return outcome;
       this.#probing = null;
-      const now = this.now();
+      const now = Date.now();
       if (!away) {
         // A confirming probe: only no answer at all puts the app away.
         if (outcome.kind === 'unreachable') { this.set({ away: true, since: now, checking: false, checkedAt: now }); this.schedule(); }
@@ -110,9 +102,9 @@ export class Reach {
   private schedule() {
     this.clearTimer();
     if (this.#disposed || !this.#state.away) return;
-    this.#timer = this.timers.set(() => { this.#timer = null; if (this.#state.away && !this.#probing) void this.probe(true); }, PROBE_EVERY);
+    this.#timer = setTimeout(() => { this.#timer = null; if (this.#state.away && !this.#probing) void this.probe(true); }, PROBE_EVERY);
   }
-  private clearTimer() { if (this.#timer !== null) this.timers.clear(this.#timer); this.#timer = null; }
+  private clearTimer() { if (this.#timer !== null) clearTimeout(this.#timer); this.#timer = null; }
   private set(next: Reachability) {
     const was = this.#state;
     if (was.away === next.away && was.since === next.since && was.checking === next.checking && was.checkedAt === next.checkedAt) return;

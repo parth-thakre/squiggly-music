@@ -3,7 +3,6 @@ import { finishThreshold, type PlayCountsAt } from '../../../packages/core/plays
 
 // albumId: the song's record, which windows read again once a finished play is reported.
 export interface PlayEvent { trackId: string; event: 'started' | 'finished'; albumId?: string }
-export { finishThreshold };
 
 // Derives play reports from native snapshots (about 4 Hz). Only server tracks are reported.
 // Listening time counts continuous progress, so seeking forward never completes a play.

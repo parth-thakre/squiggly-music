@@ -56,14 +56,14 @@ function licenseText(dir, name) {
 
 // Where a build keeps its resources. Windows and Linux put them beside the executable. A macOS
 // build is a folder holding one <name>.app, and the resources sit inside it.
-export function resourcesDirectory(appDir, platform) {
+function resourcesDirectory(appDir, platform) {
   if (platform !== 'darwin') return join(appDir, 'resources');
   const bundles = readdirSync(appDir).filter(name => name.endsWith('.app'));
   if (bundles.length !== 1) throw new Error(`Expected one .app bundle in ${appDir}, found ${bundles.length}.`);
   return join(appDir, bundles[0], 'Contents', 'Resources');
 }
 
-export function writeNotices(appDir, platform) {
+function writeNotices(appDir, platform) {
   const resources = resourcesDirectory(appDir, platform);
   // Packages ship the app in resources/app.asar. Inspect a temporary extraction of it
   // (extractAll also reads the app.asar.unpacked files).

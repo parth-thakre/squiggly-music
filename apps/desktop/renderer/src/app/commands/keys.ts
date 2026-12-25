@@ -6,7 +6,7 @@
 // by "+": "ctrl+shift+k", "space", "alt+left", "/", "?". Characters Shift produces are written
 // as themselves: "?" rather than "shift+/".
 
-export interface Stroke { key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
+interface Stroke { key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
 
 const MODIFIERS: Record<string, 'ctrl' | 'alt' | 'shift' | 'meta'> = {
   ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift', meta: 'meta', super: 'meta', win: 'meta',
@@ -28,8 +28,8 @@ function keyName(raw: string): string | null {
   return null;
 }
 
-export type Parsed = { ok: true; strokes: Stroke[] } | { ok: false; error: string };
-export function parseKeys(text: unknown): Parsed {
+type Parsed = { ok: true; strokes: Stroke[] } | { ok: false; error: string };
+function parseKeys(text: unknown): Parsed {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'The key is empty. Write one such as “ctrl+k” or “g r”.' };
   const parts = text.trim().split(/\s+/);
   if (parts.length > 3) return { ok: false, error: `“${text}” has ${parts.length} steps. A chord can have up to three, such as “g r”.` };
@@ -61,10 +61,10 @@ export function parseKeys(text: unknown): Parsed {
 
 // Canonical form, used as the table key: "ctrl+alt+shift+meta+key", strokes joined by spaces.
 export const strokeId = (s: Stroke) => [s.ctrl && 'ctrl', s.alt && 'alt', s.shift && 'shift', s.meta && 'meta', s.key].filter(Boolean).join('+');
-export const chordId = (strokes: Stroke[]) => strokes.map(strokeId).join(' ');
+const chordId = (strokes: Stroke[]) => strokes.map(strokeId).join(' ');
 
 // What a keydown means as a stroke, or null for a lone modifier or an IME/dead key.
-export interface KeyEventLike { key: string; code?: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }
+interface KeyEventLike { key: string; code?: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }
 export function strokeOf(event: KeyEventLike): Stroke | null {
   const { key: raw, code = '' } = event;
   if (!raw || ['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Dead', 'Unidentified', 'Process', 'Compose'].includes(raw)) return null;
@@ -103,7 +103,7 @@ export function allowedIn(context: Context, stroke: Stroke): boolean {
 
 // Resolving ---------------------------------------------------------------------------------
 
-export interface CommandKeys { id: string; title?: string; keys?: readonly string[] }
+interface CommandKeys { id: string; title?: string; keys?: readonly string[] }
 export interface Binding { chord: string; strokes: Stroke[]; command: string; source: 'default' | 'user' }
 export interface Conflict { chord: string; commands: string[]; message: string }
 export interface Keymap {
@@ -121,7 +121,7 @@ export interface Keymap {
 interface Rule { index: number; chord: string | null; strokes: Stroke[]; command: string; remove: boolean }
 const FIELDS = new Set(['key', 'command']);
 
-export function readUserBindings(value: unknown): { rules: Rule[]; errors: string[] } {
+function readUserBindings(value: unknown): { rules: Rule[]; errors: string[] } {
   const errors: string[] = [];
   if (value === null || value === undefined) return { rules: [], errors };
   if (!Array.isArray(value)) return { rules: [], errors: ['keybindings.json must be a list, such as [{ "key": "ctrl+k", "command": "builtin:palette" }].'] };
@@ -195,7 +195,7 @@ const strokesOf = (chord: string): Stroke[] => chord.split(' ').map(step => {
 // Matching ------------------------------------------------------------------------------------
 // `pending` is the chord typed so far. A complete binding runs at once; a prefix waits for the
 // next stroke; anything else starts over from this stroke alone.
-export interface Match { run: string | null; pending: string[]; consumed: boolean }
+interface Match { run: string | null; pending: string[]; consumed: boolean }
 export function match(keymap: Keymap, pending: readonly string[], stroke: string, available: (command: string) => boolean): Match {
   const sequence = [...pending, stroke], chord = sequence.join(' ');
   const run = keymap.table.get(chord)?.find(available) ?? null;

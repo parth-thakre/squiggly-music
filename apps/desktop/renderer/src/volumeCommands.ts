@@ -2,6 +2,8 @@ import type { Result } from '../../../../packages/core/contracts';
 
 type Sender = (percent: number) => Promise<Result>;
 type Listener = () => void;
+const DELAY_MS = 80;
+const CONFIRMATION_TIMEOUT_MS = 1000;
 
 export class VolumeCommandCoalescer {
   private pending: number | null = null;
@@ -16,8 +18,6 @@ export class VolumeCommandCoalescer {
   constructor(
     private readonly send: Sender,
     private readonly onError: (message: string) => void,
-    private readonly delayMs = 80,
-    private readonly confirmationTimeoutMs = 1000,
   ) {}
 
   get value() { return this.optimistic; }
@@ -33,7 +33,7 @@ export class VolumeCommandCoalescer {
     this.optimistic = percent;
     this.pending = percent;
     this.emit();
-    if (this.inFlight === null && this.timer === null) this.schedule(this.delayMs);
+    if (this.inFlight === null && this.timer === null) this.schedule(DELAY_MS);
   }
 
   finish() {
@@ -46,16 +46,6 @@ export class VolumeCommandCoalescer {
     if (this.pending !== null || this.inFlight !== null || this.committed === null) return;
     if (Math.round(volume) !== this.committed) return;
     this.clearOptimistic();
-  }
-
-  cancel() {
-    this.clearTimer();
-    this.clearConfirmationTimer();
-    this.pending = null;
-    this.committed = null;
-    this.optimistic = null;
-    this.urgent = false;
-    this.emit();
   }
 
   private schedule(delay: number) {
@@ -81,7 +71,7 @@ export class VolumeCommandCoalescer {
     } finally {
       this.inFlight = null;
       if (this.pending !== null) {
-        const delay = this.urgent ? 0 : this.delayMs;
+        const delay = this.urgent ? 0 : DELAY_MS;
         this.urgent = false;
         this.schedule(delay);
       } else {
@@ -96,7 +86,7 @@ export class VolumeCommandCoalescer {
     this.confirmationTimer = setTimeout(() => {
       this.confirmationTimer = null;
       if (this.pending === null && this.inFlight === null && this.committed === percent) this.clearOptimistic();
-    }, this.confirmationTimeoutMs);
+    }, CONFIRMATION_TIMEOUT_MS);
   }
 
   private clearOptimistic() {

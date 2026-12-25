@@ -13,7 +13,7 @@ import { Glyph, usePalette } from './ui';
 
 // Shared by the deck (App.tsx) and the mini player window (Mini.tsx).
 
-export const alpha = (hex: string, a: number) => {
+const alpha = (hex: string, a: number) => {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 };

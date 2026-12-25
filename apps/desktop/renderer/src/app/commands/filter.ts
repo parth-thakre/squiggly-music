@@ -2,7 +2,7 @@
 // title, or failing that in the category. Titles that start with it come first, then titles
 // where it starts a word, then the rest by where it appears. Ties go to the most recently used
 // command, then to registration order.
-export interface Filterable { id: string; title: string; category?: string }
+interface Filterable { id: string; title: string; category?: string }
 
 function place(text: string, query: string): { tier: number; at: number } | null {
   let first = -1;

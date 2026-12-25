@@ -17,9 +17,9 @@
 // the next song begins. If a player ever reports its end some other way, the same holds: the
 // timer stays set rather than ending early.
 
-export type SleepMode = { kind: 'minutes'; endsAt: number } | { kind: 'song'; playId: string };
+type SleepMode = { kind: 'minutes'; endsAt: number } | { kind: 'song'; playId: string };
 
-export interface SleepPlayer {
+interface SleepPlayer {
   // The playing queue entry, if any.
   entry: string | undefined;
   // Changes whenever a song starts from the top (PlayerState.playId), never on a seek or pause.
@@ -31,14 +31,14 @@ export interface SleepPlayer {
   queued: boolean;
 }
 
-export interface SleepHost {
+interface SleepHost {
   read(): SleepPlayer;
   subscribe(listener: () => void): () => void;
   pause(): void;
   now?(): number;
 }
 
-export interface SleepTimer {
+interface SleepTimer {
   get(): SleepMode | null;
   subscribe(listener: () => void): () => void;
   sleepIn(minutes: number): void;

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
 import type { Album, Playlist, Result, Track } from '../../../../../packages/core/contracts';
+import { QUEUE_LIMIT } from '../../../../../packages/core/contracts';
 import { showNotice } from './extensions/notices';
 import { playlistEditor } from './library';
 import { tracksOf } from './menu';
-import { getPlayer, player, QUEUE_LIMIT } from './player';
+import { getPlayer, player } from './player';
 import type { MenuTarget } from './registry';
 import { plural, splitTitle } from './ui';
 
@@ -15,7 +16,7 @@ import { plural, splitTitle } from './ui';
 // A drag held over a way to another page (a section, the Queue button, a playlist) opens it after
 // a moment (useSpringOpen), so a target on another page can be reached without letting go.
 
-export const DRAG_TYPE = 'application/x-squiggly';
+const DRAG_TYPE = 'application/x-squiggly';
 // Marks a drag that starts in an editable list (the queue, a playlist), where it reorders songs.
 // Other targets (the Queue button, the Playlists page) don't take those.
 const REORDER_TYPE = 'application/x-squiggly-reorder';

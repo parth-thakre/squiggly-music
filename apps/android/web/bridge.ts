@@ -10,7 +10,8 @@ import { LAUNCH_WAIT, OUT_OF_REACH, PROBE_TIMEOUT, Reach, type ProbeOutcome } fr
 import { SubsonicClient, libraryCall, reachOf, resolveServerAddress, Unreachable, type LibraryMethod } from '../../../packages/adapter-opensubsonic/client';
 import { createKept } from './kept';
 import { createAnswers } from './stored';
-import { NOT_STORED, storedKey, type StoredLibrary } from '../../../packages/core/stored';
+import { libraryCalls, storedCalls } from '../../../packages/core/libraryCalls';
+import { NOT_STORED, storedKey } from '../../../packages/core/stored';
 import { createPlays } from './plays';
 import { nativeFetch } from './http';
 import { Squiggly, type NativeItem, type NativeOp, type NativePlayback } from './plugin';
@@ -22,7 +23,7 @@ import { planQueue } from './queue';
 // see only /api/cover URLs, which the native side answers (CoverProxy.kt), never credentials.
 
 const metrics = new Metrics();
-const makeClient = (connection: Connection) => new SubsonicClient(connection, metrics, { fetch: nativeFetch }, { fetch: nativeFetch });
+const makeClient = (connection: Connection) => new SubsonicClient(connection, metrics, nativeFetch);
 const message = (error: unknown, fallback: string) => error instanceof Error && error.message ? error.message : fallback;
 
 // Session ----------------------------------------------------------------------------------
@@ -41,12 +42,6 @@ let savedAccount: Connection | null = null;
 // extension discovery can't be trusted. Probes use a fresh client until one answers.
 let unverified: Connection | null = null;
 let answered: SubsonicClient | null = null;
-const hostName = (candidate: SubsonicClient, name?: string) => {
-  // A plain HTTP server is named with its scheme, since nothing sent to it is encrypted.
-  const address = new URL(candidate.baseUrl);
-  const where = `${address.protocol === 'http:' ? 'http://' : ''}${address.host}`;
-  return name ? `${name} (${where})` : where;
-};
 // The cover proxy's name for the account (CoverProxy.kt keeps its own).
 const coverKey = (candidate: SubsonicClient, username: string) => `${candidate.baseUrl}\n${username}`;
 const withTimeout = <A, L>(task: Promise<A>, ms: number, late: L): Promise<A | L> => Promise.race([task, new Promise<L>(resolve => setTimeout(() => resolve(late), ms))]);
@@ -66,7 +61,7 @@ const reach = new Reach({
     if (unverified && answered && client) {
       client = answered; unverified = null;
       void Squiggly.setServer({ coverBase: answered.coverArtBase(), key: coverKey(answered, savedAccount?.username ?? '') }).catch(() => undefined);
-      setSession({ serverName: hostName(answered, outcome.kind === 'answered' ? outcome.name : undefined) });
+      setSession({ serverName: answered.hostName(outcome.kind === 'answered' ? outcome.name : undefined) });
     }
     void plays.flush();
     void Squiggly.keptResume().catch(() => undefined);
@@ -125,7 +120,7 @@ async function connectTo(typed: Connection, { save }: { save: boolean }): Promis
   }
   setSession({
     connected: true, sessionId: crypto.randomUUID(), account: `${candidate.baseUrl}\n${connection.username}`,
-    serverName: hostName(candidate, info.name),
+    serverName: candidate.hostName(info.name),
   }, { canRemember, saved: savedAccount && { url: savedAccount.url, username: savedAccount.username }, reconnecting: false, reconnectError: null });
   return { ok: true, value: { type: 'connected' } };
 }
@@ -159,7 +154,7 @@ async function reconnectKept(saved: Connection): Promise<Result | null> {
   answers.bind(key);
   await Squiggly.setServer({ coverBase: candidate.coverArtBase(), key: coverKey(candidate, saved.username) }).catch(() => undefined);
   plays.bind(key);
-  setSession({ connected: true, sessionId: crypto.randomUUID(), account: `${candidate.baseUrl}\n${saved.username}`, serverName: hostName(candidate) }, { reconnecting: false, reconnectError: null });
+  setSession({ connected: true, sessionId: crypto.randomUUID(), account: `${candidate.baseUrl}\n${saved.username}`, serverName: candidate.hostName() }, { reconnecting: false, reconnectError: null });
   reach.enter({ probeNow: outcome === 'late' });
   return { ok: true, value: undefined };
 }
@@ -191,64 +186,21 @@ async function call<T>(method: LibraryMethod, args: unknown[]): Promise<Result<T
   return { ok: false, error };
 }
 const library: LibraryApi = {
-  albums: (type, offset, size, years) => call('albums', years ? [type, offset, size, years] : [type, offset, size]),
-  album: id => call('album', [id]),
-  artists: () => call('artists', []),
-  artist: id => call('artist', [id]),
-  playlists: () => call('playlists', []),
-  playlist: id => call('playlist', [id]),
-  genres: () => call('genres', []),
-  starred: () => call('starred', []),
-  randomSongs: options => call('randomSongs', [options]),
-  tracks: (sort, offset, size, seed) => call('tracks', [sort, offset, size, seed]),
-  search: (query, options) => call('search', options ? [query, options] : [query]),
-  star: (target, id, starred) => call('star', [target, id, starred]),
-  createPlaylist: (name, trackIds) => call('createPlaylist', [name, trackIds]),
-  addToPlaylist: (playlistId, trackIds) => call('addToPlaylist', [playlistId, trackIds]),
-  updatePlaylist: (playlistId, changes) => call('updatePlaylist', [playlistId, changes]),
-  removeFromPlaylist: (playlistId, indexes) => call('removeFromPlaylist', [playlistId, indexes]),
-  reorderPlaylist: (playlistId, trackIds) => call('reorderPlaylist', [playlistId, trackIds]),
-  deletePlaylist: playlistId => call('deletePlaylist', [playlistId]),
-  similarSongs: (id, count) => call('similarSongs', [id, count]),
-  topSongs: (artistId, count) => call('topSongs', [artistId, count]),
-  lyrics: (track, lookup) => call('lyrics', [{ id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration }, lookup]),
+  ...libraryCalls(call),
   // Through PlayReports: a finished play waits while the server is out of reach. Refused, or for
   // an account since left: not ok, so the page keeps what it has (playReported).
   reportPlay: async (trackId, event) => (await plays.report(trackId, event)) ? { ok: true, value: undefined } : { ok: false, error: 'The play was not counted.' },
-  savedQueue: () => call('savedQueue', []),
-  saveQueue: (trackIds, currentIndex, positionSeconds) => call('saveQueue', [trackIds, currentIndex, positionSeconds]),
-  rate: (target, id, rating) => call('rate', [target, id, rating]),
   // Same address as the browser build; the native side fetches it with the account's credentials.
   coverUrl: (coverArt, size) => `/api/cover?id=${encodeURIComponent(coverArt)}&size=${Math.round(size)}`,
-  artistInfo: artistId => call('artistInfo', [artistId]),
-  songsByGenre: (genre, offset, size) => call('songsByGenre', [genre, offset, size]),
-  nowPlaying: () => call('nowPlaying', []),
-  createShare: (ids, description, expiresAt) => call('createShare', [ids, description ?? null, expiresAt ?? null]),
-  shares: () => call('shares', []),
-  deleteShare: id => call('deleteShare', [id]),
-  radioStations: () => call('radioStations', []),
 };
 
-// The same requests, answered with what was kept from the last time. Arguments go as library's do,
-// so they name the same answer.
+// The same requests, answered with what was kept from the last time.
 async function keptAnswer<T>(method: LibraryMethod, args: unknown[]): Promise<Result<T>> {
   const key = client && storedKey(method, args);
   const kept = key ? await answers.read(key) : undefined;
   return kept === undefined ? { ok: false, error: NOT_STORED } : { ok: true, value: kept as T };
 }
-const stored: StoredLibrary = {
-  albums: (type, offset, size, years) => keptAnswer('albums', years ? [type, offset, size, years] : [type, offset, size]),
-  album: id => keptAnswer('album', [id]),
-  artists: () => keptAnswer('artists', []),
-  artist: id => keptAnswer('artist', [id]),
-  playlists: () => keptAnswer('playlists', []),
-  genres: () => keptAnswer('genres', []),
-  starred: () => keptAnswer('starred', []),
-  topSongs: (artistId, count) => keptAnswer('topSongs', [artistId, count]),
-  lyrics: (track, lookup) => keptAnswer('lyrics', [{ id: track.id, title: track.title, artist: track.artist, album: track.album, duration: track.duration }, lookup]),
-  artistInfo: artistId => keptAnswer('artistInfo', [artistId]),
-  radioStations: () => keptAnswer('radioStations', []),
-};
+const stored = storedCalls(keptAnswer);
 
 // Player -----------------------------------------------------------------------------------
 // Commands that change which entry is loaded carry a sequence number. The native player

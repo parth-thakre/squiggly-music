@@ -1,12 +1,12 @@
-// Where the audio host looks for libmpv, and what it says when it isn't there. Kept apart from
-// native.ts, which loads Koffi, so the lists can be tested on any platform.
+// Where the audio host looks for libmpv, and what it says when it isn't there.
 
 // An explicit path (SQUIGGLY_LIBMPV_PATH, or the one the packaged Windows build passes) is the only
 // candidate. On macOS libmpv comes from Homebrew (/opt/homebrew on Apple silicon, /usr/local on
 // Intel) or MacPorts (`sudo port install mpv +libmpv`), and only those absolute paths are tried:
 // for a bare name dyld also searches the current directory, and the app isn't hardened, so a
 // libmpv.2.dylib left wherever the app was started from would load.
-export function libmpvCandidates(platform: NodeJS.Platform, explicit?: string): string[] {
+export function libmpvCandidates(explicit?: string): string[] {
+  const { platform } = process;
   if (explicit) return [explicit];
   if (platform === 'win32') return ['mpv-2.dll', 'libmpv-2.dll'];
   if (platform === 'darwin') {
@@ -20,7 +20,8 @@ export function libmpvCandidates(platform: NodeJS.Platform, explicit?: string): 
 // setting there would point at something the user never set. On macOS nothing sets it but the user.
 // An AppImage can't depend on a package the way the deb and RPM do, so it has to tell the user
 // which one to install.
-export function libmpvMissing(platform: NodeJS.Platform, explicit?: string, env: NodeJS.ProcessEnv = process.env): string {
+export function libmpvMissing(explicit?: string): string {
+  const { env, platform } = process;
   if (platform === 'linux' && env.APPIMAGE) {
     return 'libmpv could not be loaded. This AppImage doesn\'t include it. Install your distribution\'s libmpv (libmpv2 on Debian and Ubuntu, mpv-libs on Fedora, mpv on Arch) or set SQUIGGLY_LIBMPV_PATH, then restart the audio engine.';
   }
