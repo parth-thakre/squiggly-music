@@ -149,17 +149,20 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
   .deck-people .deck-person-more { color: var(--soft); font-weight: 400; }
   /* A tall window's deck sets its words larger rather than leaving the room empty. */
   @media (min-height: 1000px) {
-    .deck-bottom { padding: 28px 30px 24px; }
+    .deck-bottom { padding: 28px clamp(17px, calc(var(--deck-w) * .073), 30px) 24px; }
     .deck .deck-info { --title-line: calc(clamp(35px, 3.7dvh, 53px) * var(--display-size)); }
     .deck .deck-info .deck-title, .deck .deck-info .deck-title.long { font-size: calc(clamp(30px, 3.1dvh, 44px) * var(--display-size)); }
     .deck-people { grid-template-columns: calc(clamp(74px, 7.4dvh, 98px) * var(--text)) minmax(0, 1fr); gap: 11px 0; margin-top: 20px; font-size: calc(clamp(16px, 1.55dvh, 21px) * var(--text)); }
     .deck-room .deck-lyrics ol { font-size: calc(clamp(18px, 1.8dvh, 25px) * var(--display-size)); }
   }
-  /* The spare room keeps the controls at the foot, and holds the lyrics when there are any. */
+  /* The spare room holds synced lyrics when they fit; without lyrics, keep the controls close to
+     the song info rather than leaving a giant gap on tall screens. */
   .deck-room { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-  .deck-room:has(.deck-next) { min-height: 28px; }
+  .deck-room:not(:has(.deck-lyrics:not(.no-room))) { flex: 0 1 64px; }
+  .deck-room:has(.deck-next) { flex: 0 0 auto; min-height: 28px; margin-top: 14px; }
   .deck-next {
-    display: flex; gap: 5px; align-items: baseline; margin-top: auto; padding: 4px 0;
+    display: flex; gap: 5px; align-items: baseline; margin-top: auto; padding: 10px 0 2px;
+    border-top: 1px solid var(--line);
     white-space: nowrap; font-size: var(--t-small); font-weight: 500;
   }
   .deck-next span:first-child { flex: none; margin-right: 4px; color: var(--soft); font-size: var(--t-tiny); font-weight: 400; }
@@ -185,12 +188,13 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
   .deck .transport .mode { border-radius: 3px; }
   .deck .transport .mode:hover { background: var(--wash); }
 
-  /* Lyrics, Queue, favourite and more controls */
+  /* Lyrics, Queue, favourite and more controls. Scope button sizes to direct bar buttons so
+     menu items inside .deck-options (Mini player) keep their full row width. */
   .deck .deck-actions { display: flex; align-items: center; gap: 2px; margin: 14px 0 0 -8px; padding-top: 0; border-top: 0; }
-  .deck .deck-actions .icon-button { width: 36px; height: 36px; border-radius: 3px; color: var(--ink); }
-  .deck .deck-actions .icon-button.labelled { width: auto; gap: 4px; padding: 0 clamp(4px, var(--deck-w) * .1 - 21px, 10px); }
-  .deck .deck-actions .labelled svg { width: 18px; height: 18px; }
-  .deck .deck-actions .icon-button:hover { background: var(--wash); }
+  .deck .deck-actions > .icon-button, .deck .deck-set > .icon-button { width: 36px; height: 36px; border-radius: 3px; color: var(--ink); }
+  .deck .deck-actions > .icon-button.labelled { width: auto; gap: 4px; padding: 0 clamp(4px, var(--deck-w) * .1 - 21px, 10px); }
+  .deck .deck-actions > .labelled svg { width: 18px; height: 18px; }
+  .deck .deck-actions > .icon-button:hover, .deck .deck-set > .icon-button:hover { background: var(--wash); }
   .deck-set { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; margin-right: -8px; }
   .deck-set .deck-rating { margin: 0; }
   .deck-set .favorite { margin-left: 0; }
@@ -443,9 +447,11 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
 @media (min-width: 761px) {
   @container (width < 1020px) {
     .home-page :is(.home-lately, .home-new) .grid.shelf-cols { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .home-page :is(.home-lately, .home-new) .grid.shelf-cols > li:nth-child(n + 6) { display: none; }
   }
   @container (width < 760px) {
     .home-page :is(.home-lately, .home-new) .grid.shelf-cols { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 14px; }
+    .home-page :is(.home-lately, .home-new) .grid.shelf-cols > li:nth-child(n + 5) { display: none; }
   }
 }
 
@@ -455,6 +461,7 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
 .home-people li { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: 2px; }
 .home-people li:first-child { grid-column: 1 / -1; }
 .home-people li > button:not(.play-over) { display: block; position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.home-people li > button:not(.play-over):focus-visible { outline-offset: -3px; }
 .home-people .tile-picture { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
 .home-person { position: absolute; inset: auto 0 0; padding: 44px 12px 10px; color: #fff; background: linear-gradient(transparent, #000b); }
 .home-person .tile-name { margin: 0; font-size: calc(17px * var(--display-size)); }
@@ -488,8 +495,7 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
 @media (max-width: 760px) {
   .home-lead, .home-lead.with-photo { grid-template-columns: minmax(0, 1fr); gap: 19px; }
   .home-lead { --sleeve: min(60cqw, 250px); }
-  .home-lead.with-photo { min-height: 56dvh; padding-top: 30dvh; }
-  .home-lead.with-photo .home-sleeve { display: none; }
+  .home-lead.with-photo { --sleeve: min(38cqw, 150px); min-height: 52dvh; padding-top: 22dvh; }
   .home-sleeve { order: -1; justify-self: center; }
   .home-first, .home-first .heading-link { text-align: center; }
   .home-first :is(.home-reason,.actions,.facts) { justify-content: center; }

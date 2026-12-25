@@ -5,14 +5,16 @@ import { DeckLyrics } from './lyrics';
 import { nav } from './route';
 import { splitTitle } from './ui';
 
-// Match a whole credit in any order, including spelling variants and missing artist ids.
+// Match a whole credit in any order. Prefer artist ids when both exist so distinct people who
+// share a name aren't conflated; fall back to normalized names only when an id is absent.
 const normalized = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const samePerson = (artist: ArtistRef, person: ArtistRef) =>
+  artist.id && person.id ? artist.id === person.id : normalized(artist.name) === normalized(person.name);
 function samePeople(artists: readonly ArtistRef[], credits: readonly ArtistRef[]) {
   if (artists.length !== credits.length) return false;
   const remaining = [...artists];
   return credits.every(person => {
-    const index = remaining.findIndex(artist => (artist.id && artist.id === person.id)
-      || normalized(artist.name) === normalized(person.name));
+    const index = remaining.findIndex(artist => samePerson(artist, person));
     if (index < 0) return false;
     remaining.splice(index, 1);
     return true;

@@ -12,9 +12,11 @@ import { useActiveTheme, themePalette } from './theme';
 const changed = new Map<string, number>();
 // Artists found to have no picture of the listener's, so a wall of them doesn't ask again.
 const without = new Set<string>();
-onLibraryReset(() => without.clear());
+// Decoded local artist photos cached by name, so revisiting Home or an artist renders without jumping.
+const seenPhotos = new Map<string, Seen>();
+onLibraryReset(() => { without.clear(); seenPhotos.clear(); });
 export const hasNoPicture = (name: string) => without.has(name);
-export const noPicture = (name: string) => { without.add(name); };
+export const noPicture = (name: string) => { without.add(name); seenPhotos.delete(name); };
 export function pictureUrl(name: string, width?: number): string | null {
   if (window.squigglyAndroid) return null;
   // A picture changed while the app runs gets a new address, or the page would keep the old one.
@@ -63,9 +65,9 @@ const STRIP = 3, STRIP_MOST = 5;
 const stripOf = (covers: readonly (string | null | undefined)[]) => [...new Set(covers.filter((id): id is string => !!id))].slice(0, STRIP_MOST);
 
 // One sleeve in a strip. One that can't be shown leaves its room to the others.
-export function StripSleeve({ id, size = 600 }: { id: string; size?: number }) {
+export function StripSleeve({ id, size = 600, onFail }: { id: string; size?: number; onFail?: () => void }) {
   const [failed, setFailed] = useState(false);
-  return failed ? null : <img src={api.coverUrl(id, size)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+  return failed ? null : <img src={api.coverUrl(id, size)} alt="" loading="lazy" decoding="async" onError={() => { setFailed(true); onFail?.(); }} />;
 }
 // A sleeve for each record these songs are on: songs carry covers of their own, which look the same.
 export function sleevesOf(tracks: readonly Track[]): string[] {
@@ -74,26 +76,45 @@ export function sleevesOf(tracks: readonly Track[]): string[] {
   return [...records.values()];
 }
 
+// Tracks failed cover ids in a sleeve strip so a strip whose images all fail collapses cleanly.
+function useLiveStrip(covers: readonly (string | null | undefined)[]) {
+  const strip = stripOf(covers);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const markFailed = (id: string) => setFailed(prev => prev.has(id) ? prev : new Set([...prev, id]));
+  const live = strip.filter(id => !failed.has(id));
+  return { strip, live, markFailed };
+}
+
 // A page under a strip of sleeves, in the first one's colour (a genre's).
 export function StripRoom({ covers, children }: { covers: readonly (string | null | undefined)[]; children: ReactNode }) {
-  const strip = stripOf(covers);
-  return <LitPage palette={useSleevePalette(strip[0] ?? null)}>
-    {strip.length >= STRIP && <div className="lit-banner with-strip">{strip.map(id => <StripSleeve key={id} id={id} />)}</div>}
+  const { strip, live, markFailed } = useLiveStrip(covers);
+  return <LitPage palette={useSleevePalette(live[0] ?? strip[0] ?? null)}>
+    {strip.length >= STRIP && live.length > 0 && <div className="lit-banner with-strip">{live.map(id => <StripSleeve key={id} id={id} onFail={() => markFailed(id)} />)}</div>}
     {children}
   </LitPage>;
 }
 
 // The listener's picture of an artist: undefined while it's looked for, null when there is none.
+// Cached photos and known-absent artists resolve synchronously on mount to avoid layout jumps.
 function usePhoto(name: string | null, version = 0): Seen | null | undefined {
-  const [found, setFound] = useState<{ name: string | null; photo: Seen | null } | null>(null);
+  const cached: Seen | null | undefined = !name || !pictureUrl(name) || hasNoPicture(name) ? null : seenPhotos.get(name);
+  const [found, setFound] = useState<{ name: string | null; version: number; photo: Seen | null } | null>(null);
   useEffect(() => {
     const url = name ? pictureUrl(name) : null;
-    if (!url) { setFound({ name, photo: null }); return; }
+    if (!url || hasNoPicture(name!)) { setFound({ name, version, photo: null }); return; }
+    if (version === 0 && seenPhotos.has(name!)) { setFound({ name, version, photo: seenPhotos.get(name!)! }); return; }
     let live = true;
-    void see(url).then(photo => { if (live) setFound({ name, photo }); }, () => { if (live) setFound({ name, photo: null }); });
+    void see(url).then(photo => {
+      if (name) seenPhotos.set(name, photo);
+      if (live) setFound({ name, version, photo });
+    }, () => {
+      if (name) { without.add(name); seenPhotos.delete(name); }
+      if (live) setFound({ name, version, photo: null });
+    });
     return () => { live = false; };
   }, [name, version]);
-  return found && found.name === name ? found.photo : undefined;
+  if (found && found.name === name && found.version === version) return found.photo;
+  return version === 0 ? cached : undefined;
 }
 
 // Home, in the colour of whoever leads it: their picture's, or the sleeve's when there is no
@@ -113,21 +134,22 @@ export function ArtistRoom({ name, covers, children }: { name: string; covers: r
   const [version, setVersion] = useState(0);
   const photo = usePhoto(name, version);
   const [problem, setProblem] = useState<string | null>(null);
-  const strip = stripOf(covers);
-  const sleeve = useSleevePalette(photo === null ? strip[0] ?? null : null);
+  const { strip, live, markFailed } = useLiveStrip(covers);
+  const sleeve = useSleevePalette(photo === null ? live[0] ?? strip[0] ?? null : null);
   const change = async () => {
     setProblem(null);
     try {
       const result = await configApi!.chooseArtistPicture(name);
-      if (!result.ok) setProblem(result.error); else if (result.value) { without.delete(name); changed.set(name, Date.now()); setVersion(v => v + 1); }
+      if (!result.ok) setProblem(result.error); else if (result.value) { without.delete(name); seenPhotos.delete(name); changed.set(name, Date.now()); setVersion(v => v + 1); }
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
   };
   const button = configApi && photo !== undefined && <button type="button" className="artist-picture-change" onClick={() => void change()}>{photo ? 'Change picture' : 'Add a picture'}</button>;
-  const banner = !!photo || (photo === null && strip.length >= STRIP);
+  const hasStrip = photo === null && strip.length >= STRIP && live.length > 0;
+  const banner = !!photo || hasStrip;
   return <LitPage className="artist-page" palette={fixed ? null : photo ? photo.palette : sleeve}>
     {banner ? <div className={`lit-banner ${photo ? 'with-photo' : 'with-strip'}`}>
       {photo ? <img key={photo.url} className="artist-photo" src={photo.url} alt="" />
-        : strip.map(id => <StripSleeve key={id} id={id} />)}
+        : live.map(id => <StripSleeve key={id} id={id} onFail={() => markFailed(id)} />)}
       {button}
     </div> : button}
     {problem && <p className="note" role="alert">{problem}</p>}

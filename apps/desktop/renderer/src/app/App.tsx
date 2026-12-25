@@ -282,7 +282,10 @@ const Deck = memo(function Deck() {
   const palette = useContext(PaletteContext);
   const entry = usePlayer(currentEntry);
   const deck = useRef<HTMLElement>(null);
+  const deckText = useRef<HTMLDivElement>(null);
   useSwipeSongs(deck, entry ?? track?.id);
+  // Reset scrolled credits when the playing song changes so the next title is never scrolled off-top.
+  useLayoutEffect(() => { if (deckText.current) deckText.current.scrollTop = 0; }, [track?.id]);
   // Folding to the cover screen unmounts the deck; its open sheet's history entry goes with it.
   useEffect(() => { if (expanded) return () => nav.closeOverlay(); }, [expanded]);
   // Only a playing song or a saved queue needs the whole rail. Keep errors and
@@ -322,7 +325,7 @@ const Deck = memo(function Deck() {
           : <Cover key={track.id} id={track.coverArt} name={track.album || track.title} size={600} className="deck-cover" eager />}
     </div>
     <div className="deck-bottom">
-      <div className="deck-text">
+      <div ref={deckText} className="deck-text">
         <div className="deck-info">
           <h2 className={`deck-title${name.main.length > 20 ? ' long' : ''}`} title={track.title}>{name.main}{name.extra && <span className="deck-tail"> {name.extra}</span>}</h2>
           {!wide && <div className="deck-sub">

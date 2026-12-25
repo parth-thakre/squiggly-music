@@ -92,11 +92,79 @@ function turns(size: number) {
 // among them, and the server has its own limits). A record already read comes from load's cache
 // without waiting.
 const albumSlot = turns(6);
-// Genre thumbnails share a limit across the entire wall, including after a fast scroll.
-const genreSlot = turns(4);
-export function genreSample(name: string) {
+// Genre thumbnails share a limit across the entire wall, cancelling queued work if a tile scrolls
+// away and caching only cover ids so the main 80-entry library cache never evicts pending work.
+const GENRE_CONCURRENCY = 4;
+const genreCoverCache = new Map<string, string[]>();
+const genrePending = new Map<string, {
+  promise: Promise<string[]>;
+  waiters: number;
+  started: boolean;
+  cancelQueued?: () => void;
+}>();
+let genreRunning = 0;
+const genreQueue: (() => void)[] = [];
+const pumpGenreQueue = () => {
+  while (genreRunning < GENRE_CONCURRENCY && genreQueue.length) {
+    genreRunning++;
+    genreQueue.shift()!();
+  }
+};
+export const cachedGenreCovers = (name: string): string[] | undefined => genreCoverCache.get(name);
+export function subscribeGenreCovers(name: string, onCovers: (covers: string[]) => void): () => void {
+  const hit = genreCoverCache.get(name);
+  if (hit) { onCovers(hit); return () => undefined; }
   const session = epoch;
-  return genreSlot(() => session === epoch ? api.songsByGenre(name, 0, 20) : Promise.resolve(unreachable<Track[]>()));
+  let live = true;
+  let entry = genrePending.get(name);
+  if (!entry) {
+    let settle!: (covers: string[]) => void;
+    const promise = new Promise<string[]>(resolve => { settle = resolve; });
+    const current = { promise, waiters: 0, started: false, cancelQueued: undefined as (() => void) | undefined };
+    const run = () => {
+      if (current.waiters <= 0 || session !== epoch) {
+        if (genrePending.get(name) === current) genrePending.delete(name);
+        genreRunning--;
+        pumpGenreQueue();
+        return;
+      }
+      current.started = true;
+      current.cancelQueued = undefined;
+      void api.songsByGenre(name, 0, 20).then(result => {
+        if (session !== epoch) return;
+        const records = new Map<string, string>();
+        if (result.ok) {
+          for (const track of result.value) {
+            if (track.coverArt && !records.has(track.albumId ?? track.album ?? track.id)) records.set(track.albumId ?? track.album ?? track.id, track.coverArt);
+          }
+          const covers = [...new Set(records.values())].slice(0, 4);
+          genreCoverCache.set(name, covers);
+          settle(covers);
+        }
+      }).finally(() => {
+        if (genrePending.get(name) === current) genrePending.delete(name);
+        genreRunning--;
+        pumpGenreQueue();
+      });
+    };
+    current.cancelQueued = () => {
+      const idx = genreQueue.indexOf(run);
+      if (idx >= 0) genreQueue.splice(idx, 1);
+      if (genrePending.get(name) === current) genrePending.delete(name);
+    };
+    genrePending.set(name, current);
+    genreQueue.push(run);
+    entry = current;
+  }
+  entry.waiters++;
+  pumpGenreQueue();
+  void entry.promise.then(covers => { if (live && session === epoch) onCovers(covers); });
+  return () => {
+    live = false;
+    if (!entry) return;
+    entry.waiters--;
+    if (entry.waiters <= 0 && !entry.started) entry.cancelQueued?.();
+  };
 }
 // What the host kept is read a few at a time too: an artist's forty records would otherwise ask
 // for forty kept answers at once, beside the six asked of the server.
@@ -148,6 +216,7 @@ let epoch = 0;
 const epochListeners = new Set<() => void>();
 export function resetLibraryCaches() {
   cache.clear(); settled.clear(); stale.clear(); changed.clear();
+  genreCoverCache.clear(); genrePending.clear(); genreQueue.length = 0;
   playlistEditors.clear();
   resets.forEach(reset => reset());
   epoch++;

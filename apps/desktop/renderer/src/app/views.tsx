@@ -5,7 +5,7 @@ import type { RadioStation } from '../../../../../packages/core/contracts';
 import { isStation, stationTrack } from '../../../../../packages/core/stations';
 import { sinkSentence } from '../../../../../packages/core/sinks';
 import { addedRuns } from '../../../../../packages/core/autoplay';
-import { api, drop, genreSample, load, onInvalidate, onLibraryReset, playlistEditor, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
+import { api, cachedGenreCovers, drop, load, onInvalidate, onLibraryReset, playlistEditor, subscribeGenreCovers, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
 import { buildMixes, knownDecades, libraryDecades, mixById, mixTracks, type Mix } from './mixes';
 import { current, outputDescription, player, playRequests, usePlayer } from './player';
 import { isStarred, setStarred, useFavoritesVersion } from './favorites';
@@ -1550,10 +1550,13 @@ function onePerGenre(genres: readonly Genre[]): Genre[] {
   const seen = new Set<string>();
   return [...genres].sort(bySongs).filter(genre => { const key = spellingOf(genre.name); return !seen.has(key) && !!seen.add(key); });
 }
-const GENRE_SLEEVES = 4;
 function GenreTile({ genre }: { genre: Genre }) {
-  const songs = useResource(`genreSleeves:${genre.name}`, () => genreSample(genre.name));
-  const covers = songs?.ok ? [...new Set(sleevesOf(songs.value))].slice(0, GENRE_SLEEVES) : [];
+  const epoch = useLibraryEpoch();
+  const [covers, setCovers] = useState<string[]>(() => cachedGenreCovers(genre.name) ?? []);
+  useEffect(() => {
+    setCovers(cachedGenreCovers(genre.name) ?? []);
+    return subscribeGenreCovers(genre.name, setCovers);
+  }, [genre.name, epoch]);
   return <li>
     <button type="button" onClick={() => nav.go({ view: 'genre', name: genre.name })}>
       <span className="genre-sleeves" aria-hidden="true">{covers.map(id => <StripSleeve key={id} id={id} size={300} />)}</span>
@@ -1688,7 +1691,7 @@ function HomeLead({ album, reason, photo }: { album: Album; reason: string; phot
     {photo && <img key={photo.url} className="home-photo" src={photo.url} alt="" />}
     <header ref={firstRef} className="home-first">
       <div className="home-reason">{reason}</div>
-      <FitTitle key={photo ? 'over' : 'beside'} level={2} sizes={[104, 92, 80, 72]} wrapped={[76, 68, 60, 52, 46, 40, 34]} maxLines={3}
+      <FitTitle level={2} sizes={[104, 92, 80, 72]} wrapped={[76, 68, 60, 52, 46, 40, 34]} maxLines={3}
         maxHeightOf={photo ? undefined : () => ({ box: firstRef.current, limit: sleeveRef.current })} title={title.main}>
         <button type="button" className="heading-link" data-warm={`album:${album.id}`} onClick={open}>{title.main}</button>
       </FitTitle>
@@ -1746,25 +1749,32 @@ function HomePeople() {
 // Records with a round birthday this year: another age each day, of those with enough to show.
 const AGES: [years: number, words: string][] = [[20, 'Twenty'], [10, 'Ten'], [25, 'Twenty-five'], [15, 'Fifteen'], [30, 'Thirty'], [5, 'Five'], [40, 'Forty'], [50, 'Fifty']];
 const AGED = 5;
-async function agedRecords(): Promise<Result<{ year: number; words: string; albums: Album[] } | null>> {
-  const now = new Date(), day = Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000);
-  // Start all eight together, but let the daily order choose, regardless of response time.
-  const candidates = await Promise.all(AGES.map(async (_, i) => {
-    const [years, words] = AGES[(day + i) % AGES.length], year = now.getFullYear() - years;
-    const albums = await api.albums('byYear', 0, AGED * 3, { fromYear: year, toYear: year });
+const localDay = (now = new Date()) => Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000);
+async function agedRecords(day: number, currentYear: number): Promise<Result<{ year: number; words: string; albums: Album[] } | null>> {
+  // Start all eight together, then inspect them in daily priority order so a fast first match
+  // returns right away without waiting for slower responses or failing on one bad year.
+  const requests = AGES.map((_, i) => {
+    const [years, words] = AGES[(day + i) % AGES.length], year = currentYear - years;
+    const albums = api.albums('byYear', 0, AGED * 3, { fromYear: year, toYear: year })
+      .catch((error): Result<Album[]> => ({ ok: false, error: error instanceof Error ? error.message : String(error) }));
     return { year, words, albums };
-  }));
-  for (const { year, words, albums } of candidates) {
+  });
+  let firstError: Result<Album[]> | null = null;
+  for (const { year, words, albums: pending } of requests) {
+    const albums = await pending;
     if (albums.ok && albums.value.length >= AGED) {
       const from = day % (albums.value.length - AGED + 1);
       return { ok: true, value: { year, words, albums: albums.value.slice(from, from + AGED) } };
     }
+    if (!albums.ok && !firstError) firstError = albums;
   }
-  const failed = candidates.find(({ albums }) => !albums.ok)?.albums;
-  return failed && !failed.ok ? failed : { ok: true, value: null };
+  return firstError && !firstError.ok ? firstError : { ok: true, value: null };
 }
 function YearsAgo() {
-  const found = useResource('homeYearsAgo', agedRecords);
+  const now = new Date();
+  const day = localDay(now);
+  const currentYear = now.getFullYear();
+  const found = useResource(`homeYearsAgo:${day}`, () => agedRecords(day, currentYear));
   if (!found?.ok || !found.value) return null;
   const { year, words, albums } = found.value;
   return <section className="home-year" aria-labelledby="home-year">

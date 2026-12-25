@@ -1,4 +1,5 @@
-import { copyFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { extname, join } from 'node:path';
 
 // The listener's own pictures of artists: <config>/artists/<artist name>.jpg. Nothing is looked up
@@ -34,17 +35,42 @@ export async function artistPicture(dir: string, name: string): Promise<{ bytes:
 }
 
 // Copies a picture in under the artist's name. `discard` takes the ones it replaces.
+// The new file is staged first and old ones are only discarded after it is safely in place.
 export async function setArtistPicture(dir: string, name: string, from: string, discard: (file: string) => Promise<void>): Promise<void> {
   const extension = extname(from).toLowerCase();
-  if (!artistKey(name)) throw new Error('This artist has no name to save a picture under.');
+  const key = artistKey(name);
+  if (!key) throw new Error('This artist has no name to save a picture under.');
   if (!(extension in TYPES)) throw new Error('Choose a JPEG, PNG, WebP, or AVIF picture.');
-  if ((await stat(from)).size > PICTURE_LIMIT) throw new Error(`Choose a picture under ${PICTURE_LIMIT / 1024 / 1024} MB.`);
+  const source = await stat(from);
+  if (!source.isFile()) throw new Error('Choose a picture file.');
+  if (source.size > PICTURE_LIMIT) throw new Error(`Choose a picture under ${PICTURE_LIMIT / 1024 / 1024} MB.`);
   await mkdir(dir, { recursive: true });
-  // Read before anything is discarded: the chosen file may be the one being replaced.
+  // Read before anything is moved: the chosen file may be the one being replaced.
   const old = await artistPictureFiles(dir, name);
   if (old.includes(from)) return;
-  for (const file of old) await discard(file);
-  // Windows refuses these characters, and a trailing dot or space.
-  const safe = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[. ]+$/, '') || artistKey(name);
-  await copyFile(from, join(dir, safe + extension));
+  // Windows refuses these characters, and a trailing dot or space. Keep the full alphanumeric key
+  // intact so artistPictureFiles can always find the saved file again.
+  const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
+  const trimmed = cleaned.slice(0, 120).replace(/[. ]+$/, '');
+  const safe = artistKey(trimmed) === key ? trimmed : artistKey(cleaned) === key && cleaned.length <= 240 ? cleaned : key.slice(0, 240);
+  if (artistKey(safe) !== key) throw new Error('This artist name is too long to save a picture under.');
+  const dest = join(dir, safe + extension);
+  const staged = join(dir, `.tmp-${randomUUID()}${extension}`);
+  await copyFile(from, staged);
+  const moved: { original: string; backup: string }[] = [];
+  try {
+    for (const file of old) {
+      const backup = join(dir, `.old-${randomUUID()}${extname(file)}`);
+      await rename(file, backup);
+      moved.push({ original: file, backup });
+    }
+    await rename(staged, dest);
+  } catch (error) {
+    await unlink(staged).catch(() => undefined);
+    for (const { original, backup } of moved.reverse()) await rename(backup, original).catch(() => undefined);
+    throw error;
+  }
+  for (const { backup } of moved) {
+    try { await discard(backup); } catch { await unlink(backup).catch(() => undefined); }
+  }
 }

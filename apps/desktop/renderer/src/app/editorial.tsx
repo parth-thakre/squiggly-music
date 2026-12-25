@@ -147,7 +147,7 @@ export function FitTitle({ children, className, sizes = [110, 96, 84, 72], wrapp
     let live = true;
     document.fonts?.ready.then(() => { if (live) fit(true); }, () => undefined);
     return () => { live = false; observer.disconnect(); };
-  }, [textKey, sizeKey, wrappedKey, maxLines]);
+  }, [textKey, sizeKey, wrappedKey, maxLines, Boolean(maxHeightOf)]);
   const Heading = level === 1 ? 'h1' : 'h2';
   return <Heading ref={ref} className={`display${className ? ` ${className}` : ''}`} title={title}>{children}</Heading>;
 }
