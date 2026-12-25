@@ -10,7 +10,7 @@
     "build": "electron-vite build",
     "preview": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "start": "electron-vite preview",
-    "typecheck": "tsc --noEmit && tsc -p examples/extensions --noEmit",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/main.tsbuildinfo && tsc -p examples/extensions --noEmit",
     "check": "npm run typecheck && npm run build",
     "package:win": "npm run build && node scripts/fetch-windows-runtime.mjs && electron-builder --win --publish never",
     "web": "vite build && vite preview --host 127.0.0.1 --port 5173 --strictPort",
