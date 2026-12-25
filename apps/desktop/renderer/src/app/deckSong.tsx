@@ -5,6 +5,20 @@ import { DeckLyrics } from './lyrics';
 import { nav } from './route';
 import { splitTitle } from './ui';
 
+// Match a whole credit in any order, including spelling variants and missing artist ids.
+const normalized = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+function samePeople(artists: readonly ArtistRef[], credits: readonly ArtistRef[]) {
+  if (artists.length !== credits.length) return false;
+  const remaining = [...artists];
+  return credits.every(person => {
+    const index = remaining.findIndex(artist => (artist.id && artist.id === person.id)
+      || normalized(artist.name) === normalized(person.name));
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+    return true;
+  });
+}
+
 // Who made the playing song, and the record it's on, every name a link. Wide windows only.
 export function DeckPeople({ track, announced }: { track: Track; announced: string | null }) {
   if (isStation(track)) return <dl className="deck-people"><Row label="On air">{announced ?? 'Internet radio'}</Row></dl>;
@@ -13,8 +27,8 @@ export function DeckPeople({ track, announced }: { track: Track; announced: stri
   const album = splitTitle(track.album).main;
   return <dl className="deck-people">
     <Row label={artists.length > 1 ? 'Artists' : 'Artist'}><Names people={artists} /></Row>
-    {!!track.composers?.length && <Row label="Music"><Names people={track.composers} /></Row>}
-    {!!track.lyricists?.length && <Row label="Words"><Names people={track.lyricists} /></Row>}
+    {!!track.composers?.length && !samePeople(artists, track.composers) && <Row label="Music"><Names people={track.composers} /></Row>}
+    {!!track.lyricists?.length && !samePeople(artists, track.lyricists) && <Row label="Words"><Names people={track.lyricists} /></Row>}
     {album && <Row label="Record">
       {albumId ? <button type="button" className="link" title={track.album} data-warm={`album:${albumId}`} onClick={() => nav.go({ view: 'album', id: albumId })}>{album}</button> : album}
       {!!year && <>, <button type="button" className="link" title={`Records from ${year}`} onClick={() => nav.go({ view: 'records', year })}>{year}</button></>}
@@ -37,7 +51,7 @@ function Names({ people }: { people: readonly ArtistRef[] }) {
 }
 
 // The room between the song and the controls, for synced lyrics when there are any.
-export function DeckRoom() {
+export function DeckRoom({ upNext }: { upNext: Track | undefined }) {
   const box = useRef<HTMLDivElement>(null);
   const [spare, setSpare] = useState(0);
   useLayoutEffect(() => {
@@ -48,5 +62,12 @@ export function DeckRoom() {
     observer.observe(view);
     return () => observer.disconnect();
   }, []);
-  return <div ref={box} className="deck-room"><DeckLyrics spare={spare} /></div>;
+  return <div ref={box} className="deck-room">
+    <DeckLyrics spare={spare}>
+      {upNext && <button type="button" className="link deck-next" title={[upNext.title, upNext.artist].filter(Boolean).join(' — ')} onClick={() => nav.go({ view: 'queue' })}>
+        <span>Up next</span> <span>{splitTitle(upNext.title).main}</span>
+        {upNext.artist && <span className="deck-next-artist">— {upNext.artist}</span>}
+      </button>}
+    </DeckLyrics>
+  </div>;
 }

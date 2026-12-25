@@ -78,7 +78,7 @@ export function sleevesOf(tracks: readonly Track[]): string[] {
 export function StripRoom({ covers, children }: { covers: readonly (string | null | undefined)[]; children: ReactNode }) {
   const strip = stripOf(covers);
   return <LitPage palette={useSleevePalette(strip[0] ?? null)}>
-    {strip.length >= STRIP && <div className="lit-banner">{strip.map(id => <StripSleeve key={id} id={id} />)}</div>}
+    {strip.length >= STRIP && <div className="lit-banner with-strip">{strip.map(id => <StripSleeve key={id} id={id} />)}</div>}
     {children}
   </LitPage>;
 }
@@ -123,11 +123,11 @@ export function ArtistRoom({ name, covers, children }: { name: string; covers: r
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
   };
   const button = configApi && photo !== undefined && <button type="button" className="artist-picture-change" onClick={() => void change()}>{photo ? 'Change picture' : 'Add a picture'}</button>;
-  const banner = photo !== null || strip.length >= STRIP;
+  const banner = !!photo || (photo === null && strip.length >= STRIP);
   return <LitPage className="artist-page" palette={fixed ? null : photo ? photo.palette : sleeve}>
-    {banner ? <div className="lit-banner">
+    {banner ? <div className={`lit-banner ${photo ? 'with-photo' : 'with-strip'}`}>
       {photo ? <img key={photo.url} className="artist-photo" src={photo.url} alt="" />
-        : photo === null && strip.map(id => <StripSleeve key={id} id={id} />)}
+        : strip.map(id => <StripSleeve key={id} id={id} />)}
       {button}
     </div> : button}
     {problem && <p className="note" role="alert">{problem}</p>}

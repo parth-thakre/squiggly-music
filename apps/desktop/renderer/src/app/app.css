@@ -287,8 +287,10 @@ img.head-cover.portrait { object-fit: cover; border-radius: 50%; filter: none; b
 .grid-sub { display: flex; white-space: nowrap; overflow: hidden; font-size: calc(14px * var(--text)); color: var(--soft); line-height: 1.4; }
 .grid-sub > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid-sub > * + * { flex-shrink: 40; }
-.grid-sub .link { display: inline; }
-.grid-sub .link { display: inline; width: auto; color: inherit; font-weight: inherit; }
+.grid-sub .link {
+  display: inline-block; width: auto; max-width: 100%; vertical-align: top;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; font-weight: inherit;
+}
 /* One-click play (PlayOver in views.tsx): over a cover, or beside an artist's name, on hover or
    keyboard focus. Touch screens have no hover, so there it always shows, a little smaller. */
 .playable { position: relative; }

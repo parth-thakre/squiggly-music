@@ -5,7 +5,7 @@ import type { RadioStation } from '../../../../../packages/core/contracts';
 import { isStation, stationTrack } from '../../../../../packages/core/stations';
 import { sinkSentence } from '../../../../../packages/core/sinks';
 import { addedRuns } from '../../../../../packages/core/autoplay';
-import { api, drop, load, onInvalidate, onLibraryReset, playlistEditor, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
+import { api, drop, genreSample, load, onInvalidate, onLibraryReset, playlistEditor, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
 import { buildMixes, knownDecades, libraryDecades, mixById, mixTracks, type Mix } from './mixes';
 import { current, outputDescription, player, playRequests, usePlayer } from './player';
 import { isStarred, setStarred, useFavoritesVersion } from './favorites';
@@ -602,13 +602,13 @@ function ArtistPicture({ artist }: { artist: Artist }) {
   const [missing, setMissing] = useState(() => !own || hasNoPicture(artist.name));
   const [plain, setPlain] = useState(false);
   if (plain) return <NameTile name={artist.name} />;
-  return missing ? <Cover id={artist.coverArt} name={artist.name} size={600} className="tile-picture" portrait />
+  return missing ? <Cover id={artist.coverArt} name={artist.name} size={600} className="tile-picture" portrait fallback={<NameTile name={artist.name} />} />
     : <img className="cover tile-picture" src={own!} alt="" loading="lazy" decoding="async" onLoad={event => { if (isPlain(event.currentTarget)) setPlain(true); }}
       onError={() => { noPicture(artist.name); setMissing(true); }} />;
 }
-// An artist the listener wants no picture of (isPlain): their name, on a colour of its own.
+// The name already appears in the caption. Give a missing or deliberately blank portrait an initial.
 function NameTile({ name }: { name: string }) {
-  return <span className="cover tile-picture name-tile" style={{ background: nameColour(name) }} aria-hidden="true"><span>{name}</span></span>;
+  return <span className="cover tile-picture name-tile" style={{ background: nameColour(name) }} aria-hidden="true"><span>{Array.from(name.trim())[0]?.toUpperCase()}</span></span>;
 }
 
 // An artist's page asks for the artist and their similar artists, which reaching for a link to it
@@ -1538,7 +1538,7 @@ function GenreList({ genres }: { genres: Genre[] }) {
   }, []);
   const offsets = useMemo(() => shape ? Array.from({ length: Math.ceil(sorted.length / shape.columns) + 1 }, (_, i) => i * shape.row) : [0], [sorted.length, shape]);
   const [first, last] = useVisibleRows(list, offsets);
-  const shown = shape ? sorted.slice(first * shape.columns, last * shape.columns) : sorted.slice(0, 24);
+  const shown = shape ? sorted.slice(first * shape.columns, last * shape.columns) : sorted.slice(0, 8);
   return <ul ref={list} className="genre-wall" style={shape ? { paddingTop: offsets[first], paddingBottom: offsets[offsets.length - 1] - offsets[last] } : undefined}>
     {shown.map(genre => <GenreTile key={genre.name} genre={genre} />)}
   </ul>;
@@ -1552,8 +1552,8 @@ function onePerGenre(genres: readonly Genre[]): Genre[] {
 }
 const GENRE_SLEEVES = 4;
 function GenreTile({ genre }: { genre: Genre }) {
-  const songs = useResource(`genreSleeves:${genre.name}`, () => api.songsByGenre(genre.name, 0, 60));
-  const covers = songs?.ok ? sleevesOf(songs.value).slice(0, GENRE_SLEEVES) : [];
+  const songs = useResource(`genreSleeves:${genre.name}`, () => genreSample(genre.name));
+  const covers = songs?.ok ? [...new Set(sleevesOf(songs.value))].slice(0, GENRE_SLEEVES) : [];
   return <li>
     <button type="button" onClick={() => nav.go({ view: 'genre', name: genre.name })}>
       <span className="genre-sleeves" aria-hidden="true">{covers.map(id => <StripSleeve key={id} id={id} size={300} />)}</span>
@@ -1684,7 +1684,7 @@ function HomeLead({ album, reason, photo }: { album: Album; reason: string; phot
   const facts = [album.songCount ? plural(album.songCount, 'song') : null, album.duration ? length(album.duration) : null].filter(Boolean).join(', ');
   const open = (event: ReactMouseEvent<HTMLElement>) => { travel(album.id, sleeveRef.current ?? event.currentTarget); nav.go({ view: 'album', id: album.id }); };
   const play = async () => { setBusy(true); try { await playTarget({ kind: 'album', album }); } finally { setBusy(false); } };
-  return <div className={`home-lead${photo === null ? '' : ' with-photo'}`}>
+  return <div className={`home-lead${photo ? ' with-photo' : ''}`}>
     {photo && <img key={photo.url} className="home-photo" src={photo.url} alt="" />}
     <header ref={firstRef} className="home-first">
       <div className="home-reason">{reason}</div>
@@ -1729,9 +1729,9 @@ function HomePeople() {
     }
     return [...plays].sort((a, b) => b[1] - a[1]).flatMap(([id, count]) => { const artist = known.get(id); return artist ? [{ artist, count }] : []; }).slice(0, PEOPLE);
   }, [records, artists]);
-  if (people && people.length < PEOPLE) return null;
-  return <ul className="home-people" aria-label="Artists you play most" aria-busy={!people || undefined}>
-    {people?.map(({ artist, count }) => <li key={artist.id} className="playable">
+  if (!people || people.length < PEOPLE) return null;
+  return <ul className="home-people" aria-label="Artists you play most">
+    {people.map(({ artist, count }) => <li key={artist.id} className="playable">
       <button type="button" data-warm={`artist:${artist.id}`} onClick={() => nav.go({ view: 'artist', id: artist.id })}
         onContextMenu={event => openMenu(event, { kind: 'artist', artist })}
         draggable={canDrag()} onDragStart={event => startDrag(event, { kind: 'artist', artist })}>
@@ -1748,16 +1748,20 @@ const AGES: [years: number, words: string][] = [[20, 'Twenty'], [10, 'Ten'], [25
 const AGED = 5;
 async function agedRecords(): Promise<Result<{ year: number; words: string; albums: Album[] } | null>> {
   const now = new Date(), day = Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000);
-  for (let i = 0; i < AGES.length; i++) {
+  // Start all eight together, but let the daily order choose, regardless of response time.
+  const candidates = await Promise.all(AGES.map(async (_, i) => {
     const [years, words] = AGES[(day + i) % AGES.length], year = now.getFullYear() - years;
     const albums = await api.albums('byYear', 0, AGED * 3, { fromYear: year, toYear: year });
-    if (!albums.ok) return albums;
-    if (albums.value.length >= AGED) {
+    return { year, words, albums };
+  }));
+  for (const { year, words, albums } of candidates) {
+    if (albums.ok && albums.value.length >= AGED) {
       const from = day % (albums.value.length - AGED + 1);
       return { ok: true, value: { year, words, albums: albums.value.slice(from, from + AGED) } };
     }
   }
-  return { ok: true, value: null };
+  const failed = candidates.find(({ albums }) => !albums.ok)?.albums;
+  return failed && !failed.ok ? failed : { ok: true, value: null };
 }
 function YearsAgo() {
   const found = useResource('homeYearsAgo', agedRecords);

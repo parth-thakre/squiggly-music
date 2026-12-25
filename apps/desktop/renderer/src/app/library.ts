@@ -92,6 +92,12 @@ function turns(size: number) {
 // among them, and the server has its own limits). A record already read comes from load's cache
 // without waiting.
 const albumSlot = turns(6);
+// Genre thumbnails share a limit across the entire wall, including after a fast scroll.
+const genreSlot = turns(4);
+export function genreSample(name: string) {
+  const session = epoch;
+  return genreSlot(() => session === epoch ? api.songsByGenre(name, 0, 20) : Promise.resolve(unreachable<Track[]>()));
+}
 // What the host kept is read a few at a time too: an artist's forty records would otherwise ask
 // for forty kept answers at once, beside the six asked of the server.
 const keptSlot = turns(6);

@@ -144,15 +144,16 @@ const angleGap = (a: number, b: number) => {
   return d > 180 ? 360 - d : d;
 };
 
-// Yellow turns to olive and mud when it's dark enough to read white words on. A room of such a hue
-// takes the nearest one that stays itself in the dark: brick for the golds, green for the limes.
-const MUD: [from: number, to: number] = [44, 134];
-const TURN = 106;
+// Compress golds into amber and limes into forest green. A short smooth transition
+// joins the two bands without a jump when the sampled colour changes slightly.
 export function clearHue(h: number) {
-  if (h <= MUD[0] || h >= MUD[1]) return h;
-  return h < TURN ? 34 + (h - MUD[0]) / (TURN - MUD[0]) * 10 : MUD[1] + (h - TURN) / (MUD[1] - TURN) * 8;
+  if (h <= 44 || h >= 134) return h;
+  if (h <= 104) return 44 + (h - 44) * 16 / 60;
+  if (h >= 108) return 124 + (h - 108) * 10 / 26;
+  const t = (h - 104) / 4;
+  return 60 + 64 * t * t * (3 - 2 * t);
 }
-const muddy = (h: number) => clearHue(h) !== h;
+const muddy = (h: number) => h > 44 && h < 134;
 
 interface HueBin { weight: number; count: number; x: number; y: number; ox: number; oy: number; C: number; L: number }
 

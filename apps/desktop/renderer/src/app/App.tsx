@@ -58,7 +58,7 @@ export function App() {
   const choosing = usePlayer(s => s.choosingServer);
   // The room takes the colour of the record that is playing, unless the theme fixes its colours.
   const palette = useRoomPalette(usePlayer(s => current(s)?.coverArt ?? null));
-  const barInk = useLitBar().palette?.ink ?? palette.ink;
+  const { ink: barInk, ground: barGround } = useLitBar().palette ?? palette;
   // At the deck's size (see Deck).
   useNextCover(usePlayer(s => s.queue[following(s.index, s.queue.length, s.repeat, 'skip')]?.coverArt ?? null), 600);
   useCommandKeys();
@@ -66,9 +66,8 @@ export function App() {
   useEffect(startWarming, []);
   // On phones the status bar takes the room colour too.
   useEffect(() => { document.querySelector('meta[name="theme-color"]')?.setAttribute('content', palette.ground); }, [palette.ground]);
-  // Without a title bar, the window's own buttons take the ink of the bar they sit on, and its
-  // edges the room's ground.
-  useEffect(() => { if (window.squiggly?.window.frameless) void window.squiggly.window.tintControls(asHex(barInk), asHex(palette.ground)); }, [barInk, palette.ground]);
+  // Frameless controls share both colours with the bar beneath them.
+  useEffect(() => { if (window.squiggly?.window.frameless) void window.squiggly.window.tintControls(asHex(barInk), asHex(barGround)); }, [barInk, barGround]);
   // While the server is away, coming back to the window or to the network asks it again (at most
   // every few seconds). The app never moves to another page on its own when the server goes.
   const away = usePlayer(s => s.reach.away);
@@ -338,7 +337,7 @@ const Deck = memo(function Deck() {
         {wide && <DeckPeople key={track.id} track={track} announced={announced} />}
         <DeckSlots placement="under-title" track={track} />
       </div>
-      {wide && <DeckRoom />}
+      {wide && <DeckRoom upNext={upNext} />}
       <button type="button" className="deck-open" aria-label={`Open now playing: ${name.main}`} onClick={open} />
       <Position track={track} palette={palette} />
       <div className="transport">
@@ -347,27 +346,25 @@ const Deck = memo(function Deck() {
         <RepeatButton />
       </div>
       <div className="deck-actions">
-        <button type="button" className={`icon-button${wide ? '' : ' labelled'}`} aria-label="Lyrics" title="Lyrics" aria-pressed={route.view === 'lyrics'} aria-current={route.view === 'lyrics' ? 'page' : undefined} onClick={toggleLyrics}><MessageSquareQuote aria-hidden="true" />{!wide && <span className="icon-label" aria-hidden="true">Lyrics</span>}</button>
-        <QueueToggle open={route.view === 'queue'} labelled={!wide} />
+        <button type="button" className="icon-button labelled" aria-label="Lyrics" title="Lyrics" aria-pressed={route.view === 'lyrics'} aria-current={route.view === 'lyrics' ? 'page' : undefined} onClick={toggleLyrics}><MessageSquareQuote aria-hidden="true" /><span className="icon-label" aria-hidden="true">Lyrics</span></button>
+        <QueueToggle open={route.view === 'queue'} />
         <span className="deck-set">
-          {wide && <Sound track={track} />}
           <FavoriteToggle track={track} />
           <DeckTools key={track.id} track={track} wide={wide} canRate={track.source === 'navidrome' && !away} />
         </span>
       </div>
       <DeckSlots placement="under-controls" track={track} />
       <div className="deck-foot">
-        {/* A phone's sheet names the next song; a wide window's deck leaves that to the queue. */}
         {!wide && upNext && <p className="up-next"><button type="button" className="link next-song" onClick={() => nav.go({ view: 'queue' })}>
           <span className="next-text"><span className="up-next-label">Up next </span><span className="next-title">{splitTitle(upNext.title).main}</span></span>
         </button></p>}
         {!upNext && missed && <p className="up-next">Autoplay found nothing new like this song.</p>}
         {starting ? <p className="up-next" role="status">Finding songs like {starting}…</p>
           : radio && <p className="up-next">Radio from {radio.label}. <button type="button" className="link" onClick={player.stopRadio}>Stop</button></p>}
-        {!wide && <div className="deck-output">
+        <div className="deck-output">
           <SignalPath track={track} />
           <Volume />
-        </div>}
+        </div>
         <DeckSlots placement="quiet-line" track={track} />
         <SleepNote />
         {engine === 'unavailable' || engine === 'crashed' ? <EngineError /> : error && <DeckError message={error} />}
@@ -433,13 +430,13 @@ function DeckTools({ track, canRate, wide }: { track: Track; canRate: boolean; w
 
 // Records, artists, songs, and playlists dropped on it join the end of the queue. Held over it,
 // a drag opens the queue, to be dropped between its songs.
-function QueueToggle({ open, labelled }: { open: boolean; labelled: boolean }) {
+function QueueToggle({ open }: { open: boolean }) {
   const { over, handlers } = useDropTarget(payload => void dropOnQueue(payload));
   const spring = useSpringOpen(() => { if (nav.current.view !== 'queue') nav.go({ view: 'queue' }); });
-  return <button type="button" className={`icon-button${labelled ? ' labelled' : ''}${over ? ' drop-over' : ''}`} aria-label="Queue" title="Queue" aria-pressed={open} aria-current={open ? 'page' : undefined}
+  return <button type="button" className={`icon-button labelled${over ? ' drop-over' : ''}`} aria-label="Queue" title="Queue" aria-pressed={open} aria-current={open ? 'page' : undefined}
     onClick={() => open ? nav.back() : nav.go({ view: 'queue' })} {...handlers}
     onDragEnter={event => { handlers.onDragEnter(event); spring.onDragEnter(event); }}
-    onDragLeave={event => { handlers.onDragLeave(event); spring.onDragLeave(event); }}><ListMusic aria-hidden="true" />{labelled && <span className="icon-label" aria-hidden="true">Queue</span>}</button>;
+    onDragLeave={event => { handlers.onDragLeave(event); spring.onDragLeave(event); }}><ListMusic aria-hidden="true" /><span className="icon-label" aria-hidden="true">Queue</span></button>;
 }
 
 // A downloaded update, or a newer release for a copy that can't update itself. Shown under the
@@ -528,19 +525,6 @@ function Volume() {
       onKeyUp={event => player.volume(Number(event.currentTarget.value), true)} />
     <span className="figure">{value}%</span>
   </label>;
-}
-
-// The volume, and what the file is and where it goes, opened from the deck's speaker.
-function Sound({ track }: { track: Track }) {
-  const menu = useRef<HTMLDialogElement>(null);
-  return <>
-    <button type="button" className="icon-button deck-sound" aria-label="Volume" title="Volume" {...menuTrigger('deck-sound')}><Glyph kind="volume" /></button>
-    <dialog id="deck-sound" className="deck-options deck-sound-panel" popover={nativePopover ? 'auto' : undefined} aria-label="Volume"
-      ref={menu} onClick={event => { if (event.target === event.currentTarget) closePanel(menu.current); }}>
-      <Volume />
-      <SignalPath track={track} />
-    </dialog>
-  </>;
 }
 
 // The signal path: two stops on a line — what the file is, and what the player honestly knows
