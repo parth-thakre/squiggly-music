@@ -71,6 +71,7 @@ const config: ConfigApi = {
   read: () => ipcRenderer.invoke('squiggly:config:read'),
   subscribe: listener => listen<ConfigFiles>('squiggly:config', listener),
   openDir: () => ipcRenderer.invoke('squiggly:config:open-dir'),
+  chooseArtistPicture: name => ipcRenderer.invoke('squiggly:config:choose-artist-picture', name),
 };
 const extensions: ExtensionsApi = {
   list: () => ipcRenderer.invoke('squiggly:extensions:list'),

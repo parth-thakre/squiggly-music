@@ -18,6 +18,7 @@ export const KeptIndexShapeSchema = Schema.Struct({
 });
 const Reference = Schema.NullOr(Text(256));
 const Optional = <A, I>(schema: Schema.Schema<A, I>) => Schema.optional(schema);
+const People = Schema.Array(Schema.Struct({ id: Text(256), name: Text(4096) })).pipe(Schema.maxItems(50));
 // Track, as the connector makes it, with bounded strings. Only server songs are ever kept.
 export const KeptTrackSchema = Schema.Struct({
   id: IdSchema, title: Text(4096), artist: Text(4096), album: Text(4096),
@@ -25,7 +26,7 @@ export const KeptTrackSchema = Schema.Struct({
   source: Schema.Literal('navidrome'),
   sourceFormat: Schema.NullOr(Text(64)), sourceSampleRate: Schema.NullOr(Count), sourceBitDepth: Schema.NullOr(Count),
   albumId: Optional(Reference), artistId: Optional(Reference), coverArt: Optional(Reference),
-  artists: Optional(Schema.Array(Schema.Struct({ id: Text(256), name: Text(4096) })).pipe(Schema.maxItems(50))),
+  artists: Optional(People), composers: Optional(People), lyricists: Optional(People),
   trackNumber: Optional(Schema.NullOr(Count)), discNumber: Optional(Schema.NullOr(Count)), year: Optional(Schema.NullOr(Count)),
   genre: Optional(Schema.NullOr(Text(1024))),
   path: Optional(Schema.NullOr(Text(4096))),

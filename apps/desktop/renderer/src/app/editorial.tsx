@@ -119,6 +119,8 @@ export function FitTitle({ children, className, sizes = [110, 96, 84, 72], wrapp
       const computed = getComputedStyle(node);
       const baseFont = parseFloat(computed.fontSize) || 1;
       const lhRatio = (parseFloat(computed.lineHeight) || baseFont) / baseFont;
+      // A word too long for a size must overflow to be noticed, not break to fit.
+      node.style.overflowWrap = 'normal';
       const tryOne = (checkHeight: boolean) => {
         node.style.whiteSpace = 'nowrap';
         for (const px of oneLine) {
@@ -135,7 +137,9 @@ export function FitTitle({ children, className, sizes = [110, 96, 84, 72], wrapp
         }
         return false;
       };
-      if (!tryOne(true) && heightOf) tryOne(false);
+      const fitted = tryOne(true) || (heightOf ? tryOne(false) : false);
+      // Too long at every size: only then may it break.
+      if (!fitted) node.style.overflowWrap = '';
     };
     fit(true);
     const observer = new ResizeObserver(() => fit(false));

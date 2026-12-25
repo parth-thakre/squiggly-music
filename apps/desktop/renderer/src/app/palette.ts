@@ -1,6 +1,6 @@
 // accent: marks and large type (3:1 against ground and deck). accentText: normal-weight text
 // (4.5:1 against ground, deck, and selected-row tint).
-// deck: the left deck surface, which may take a second colour from the sleeve.
+// deck: the left deck surface, the ground a shade darker.
 // neutralAccent: true when the sleeve has no vivid colour, so the page's play disc
 // takes the ink instead of a muted grey.
 // line: a fixed theme may set its own rule and selected-row colour; otherwise it is ink over ground.
@@ -47,7 +47,7 @@ function hslToHex([h, s, l]: Hsl) {
 }
 const hslOf = (hex: string) => { const n = parseInt(hex.slice(1), 16); return rgbToHsl(n >> 16, (n >> 8) & 255, n & 255); };
 
-// OKLab / OKLCH conversions (Björn Ottosson) for perceptually even rooms and two-colour decks.
+// OKLab / OKLCH conversions (Björn Ottosson) for perceptually even rooms.
 const srgbToLinear = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 const linearToSrgb = (c: number) => c <= 0.0031308 ? 12.92 * c : 1.055 * (Math.max(0, c) ** (1 / 2.4)) - 0.055;
 
@@ -144,6 +144,16 @@ const angleGap = (a: number, b: number) => {
   return d > 180 ? 360 - d : d;
 };
 
+// Yellow turns to olive and mud when it's dark enough to read white words on. A room of such a hue
+// takes the nearest one that stays itself in the dark: brick for the golds, green for the limes.
+const MUD: [from: number, to: number] = [44, 134];
+const TURN = 106;
+export function clearHue(h: number) {
+  if (h <= MUD[0] || h >= MUD[1]) return h;
+  return h < TURN ? 34 + (h - MUD[0]) / (TURN - MUD[0]) * 10 : MUD[1] + (h - TURN) / (MUD[1] - TURN) * 8;
+}
+const muddy = (h: number) => clearHue(h) !== h;
+
 interface HueBin { weight: number; count: number; x: number; y: number; ox: number; oy: number; C: number; L: number }
 
 function vividBins(data: Uint8ClampedArray): HueBin[] {
@@ -162,18 +172,8 @@ function vividBins(data: Uint8ClampedArray): HueBin[] {
   return bins;
 }
 
-// The hue of the sleeve's most vivid family of colours when the largest patch is a dark shadow
-// far from it: a yellow sleeve with a purple-black shadow gets a warm yellow room, not a purple one.
-function groundHue(bins: readonly HueBin[], h: number, s: number, total: number): Oklch | null {
-  if (s < .06) return null;
-  const top = bins.filter(b => b.count / total > .2).sort((a, b) => b.weight - a.weight)[0];
-  if (!top) return null;
-  const hue = (Math.atan2(top.y, top.x) * 180 / Math.PI + 360) % 360;
-  if (angleGap(hue, h) <= 90) return null;
-  const oH = (Math.atan2(top.oy, top.ox) * 180 / Math.PI + 360) % 360;
-  return [top.L / top.count, top.C / top.count, oH];
-}
-
+// The room a playing record makes: the colour its own page would take (picturePalette), dimmer,
+// with the deck a shade under it.
 export function paletteFromPixels(data: Uint8ClampedArray): Palette {
   const buckets = new Map<number, { count: number; r: number; g: number; b: number }>();
   for (let i = 0; i < data.length; i += 4) {
@@ -190,21 +190,17 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
   }).sort((a, b) => b.share - a.share);
 
   const [h0, s0] = colors[0]?.hsl ?? [0, 0, .5];
-  const [L0, C0, H0] = colors[0]?.oklch ?? [0.335, 0, 65];
+  const [L0] = colors[0]?.oklch ?? [0.335, 0, 65];
 
-  // Vivid hue families computed once and shared by ground-hue override, deck, and accent.
+  // Vivid hue families, for the accent.
   const bins = vividBins(data);
-  // Resolve the room's ground hue & chroma in OKLCH.
-  const vividGround = groundHue(bins, h0, s0, total);
-  const gH = vividGround ? vividGround[2] : H0;
-  const gRawC = vividGround ? vividGround[1] : C0;
-  const isNeutralGround = !vividGround && (s0 < .06 || C0 < 0.022);
+  const [, litC, gH] = oklchOf(picturePalette(data).ground);
+  const isNeutralGround = litC < .02;
 
-  // Keep a steady dark background across tracks, including white and pastel sleeves.
-  // Preserve some extra lightness for yellow and cyan to keep the hue recognisable.
-  const groundL = isNeutralGround ? (L0 < .24 ? .205 : .265)
-    : angleGap(gH, 90) < 22 ? .345 : angleGap(gH, 220) < 22 ? .325 : .295;
-  const groundC = isNeutralGround ? 0 : Math.min(.095, Math.max(.042, gRawC * .63));
+  // Keep a steady dark background across tracks, including white and pastel sleeves. Preserve
+  // some extra lightness for cyan to keep the hue recognisable.
+  const groundL = isNeutralGround ? (L0 < .24 ? .205 : .265) : angleGap(gH, 220) < 22 ? .325 : .305;
+  const groundC = isNeutralGround ? litC * .6 : Math.min(.105, litC * .8);
 
   const candidates = bins.filter(b => b.count / total > .015).map(b => ({
     share: b.count / total,
@@ -213,14 +209,8 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
     oklch: [b.L / b.count, b.C / b.count, (Math.atan2(b.oy, b.ox) * 180 / Math.PI + 360) % 360] as Oklch,
   })).sort((a, b) => b.weight - a.weight);
 
-  // Take a second hue from the sleeve if it covers at least 4% of the image.
-  const secondary = !isNeutralGround ? candidates.find(b => b.share > .04 && angleGap(b.oklch[2], gH) > 28) : undefined;
-  const deckH = secondary ? secondary.oklch[2] : gH;
-  const deckL = Math.max(.14, groundL - .07);
-  const deckC = secondary ? Math.min(.078, Math.max(.04, secondary.oklch[1] * .44)) : groundC * .82;
-
   const ground = oklchToHex([groundL, groundC, gH]);
-  const deck = oklchToHex([deckL, deckC, deckH]);
+  const deck = oklchToHex([Math.max(.14, groundL - .07), groundC * .82, gH]);
 
   const ink = readableOklch([0.96, isNeutralGround ? 0.008 : 0.018, gH], [ground, deck], 9.5);
   const groundTint = selectedTint({ ground, ink });
@@ -248,6 +238,64 @@ export function paletteFromPixels(data: Uint8ClampedArray): Palette {
   }
 
   return { ground, deck, ink, soft, accent, accentText, neutralAccent, scheme: 'dark' };
+}
+
+// The colour an artist's page takes from their picture, stronger than a room's: the page is lit by
+// one photograph for as long as it's open, not by every sleeve that plays. Colours are weighed by
+// how vivid they are and how much of the picture they fill. Skin is in most portraits and says
+// little about them, so a backdrop or clothes of another colour win over it. So do colours that stay
+// clear in the dark over the golds and limes (clearHue) that film posters are full of.
+export function picturePalette(data: Uint8ClampedArray): Palette {
+  const bins = Array.from({ length: 24 }, () => ({ weight: 0, count: 0, skin: 0, x: 0, y: 0, C: 0 }));
+  let total = 0, a = 0, b = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 200) continue;
+    const [L, C, H] = rgbToOklch(data[i], data[i + 1], data[i + 2]);
+    const turn = H * Math.PI / 180;
+    total++; a += C * Math.cos(turn); b += C * Math.sin(turn);
+    if (C < .03 || L < .12 || L > .97) continue;
+    const skin = H > 28 && H < 84 && C < .14;
+    const bin = bins[Math.floor(H / 15) % 24], weight = C * (skin ? .2 : 1);
+    bin.weight += weight; bin.count++; bin.C += C; if (skin) bin.skin++;
+    bin.x += Math.cos(turn) * weight; bin.y += Math.sin(turn) * weight;
+  }
+  // A colour can straddle two bins, so each is judged with its neighbours.
+  const near = (i: number) => [bins[(i + 23) % 24], bins[i], bins[(i + 1) % 24]];
+  const sum = (group: typeof bins, key: 'weight' | 'count' | 'skin' | 'x' | 'y' | 'C') => group.reduce((value, bin) => value + bin[key], 0);
+  const worth = (group: typeof bins) => sum(group, 'weight') * (muddy((Math.atan2(sum(group, 'y'), sum(group, 'x')) * 180 / Math.PI + 360) % 360) ? .28 : 1);
+  const best = bins.map((_, i) => near(i)).sort((one, other) => worth(other) - worth(one))[0];
+  const count = sum(best, 'count');
+  const colourful = total > 0 && count / total > .05;
+  // Only skin to go by: a warm charcoal, not a brown page. Where those colours fill the picture
+  // they are its light (a gilded room, a sunset), and count as any other.
+  const onlySkin = colourful && sum(best, 'skin') / count > .6 && count / total < .55;
+  // Black and white, or close to it: a charcoal leaning the way the whole picture does.
+  const seen = ((colourful ? Math.atan2(sum(best, 'y'), sum(best, 'x')) : Math.atan2(b, a)) * 180 / Math.PI + 360) % 360;
+  const H = colourful ? clearHue(seen) : seen;
+  const C = colourful ? onlySkin ? .026 : Math.min(.132, Math.max(.075, sum(best, 'C') / count * 1.25)) : total ? Math.min(.012, Math.hypot(a, b) / total) : 0;
+  // Strong brick and red tire the eye over a whole page before other colours do.
+  const warm = colourful && (H < 60 || H > 350);
+  const ground = oklchToHex([onlySkin ? .32 : warm ? .345 : colourful ? .37 : .3, warm ? Math.min(C, .092) : C, H]);
+  const ink = readableOklch([.965, Math.min(.018, C), H], [ground], 7);
+  const soft = readableOklch([.85, Math.min(.04, C), H], [ground, selectedTint({ ground, ink })], TEXT_CONTRAST + .3);
+  // Marks in the ink: the colour is the page itself.
+  return { ground, deck: ground, ink, soft, accent: ink, accentText: ink, neutralAccent: true, scheme: 'dark' };
+}
+// Whether a palette is a charcoal, its picture having no colour to give.
+export const isQuiet = (palette: Palette) => oklchOf(palette.ground)[1] < .04;
+export function picturePaletteOf(image: HTMLImageElement): Palette {
+  if (paletteCtx === undefined) paletteCtx = scratchContext(48, true);
+  const context = paletteCtx!;
+  context.clearRect(0, 0, 48, 48);
+  context.drawImage(image, 0, 0, 48, 48);
+  return picturePalette(context.getImageData(0, 0, 48, 48).data);
+}
+
+// A steady colour for a name with no picture to take one from.
+export function nameColour(name: string): string {
+  let sum = 0;
+  for (const letter of name) sum = (sum * 31 + letter.codePointAt(0)!) % 3600;
+  return oklchToHex([.4, .095, clearHue(sum / 10)]);
 }
 
 // For fixed theme colours: the colour itself when it already reads at `minimum` on every

@@ -8,6 +8,9 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { TLSSocket } from 'node:tls';
 import { Effect, Either, Schema } from 'effect';
 import type { Connect, Plugin } from 'vite';
+import { join } from 'node:path';
+import { artistPicture } from '../apps/desktop/main/artistPictures';
+import { configDirectory } from '../apps/desktop/main/config';
 import { SubsonicClient, isLibraryMethod, libraryCall, resolveServerAddress, Unreachable } from '../packages/adapter-opensubsonic/client';
 import type { Connection } from '../packages/core/contracts';
 import { Metrics } from '../packages/core/metrics';
@@ -75,6 +78,7 @@ import { ConnectionSchema, IdSchema } from '../packages/core/validation';
 //      unreachable: true when the server gave no answer at all (see Unreachable in the connector)
 // Library calls, cover, stream and station use the browser's own connection, or else the environment's.
 // GET  /api/cover?id=<coverArt>&size=<32..1200>  -> image bytes, or 404 with a Result
+// GET  /api/artist-picture?name=<artist>  -> this computer's own picture of them (<config>/artists), or 404
 // GET  /api/stream?id=<song>[&format=mp3]         -> audio bytes (Range supported), or 404 with a Result
 // GET  /api/station?id=<station>                  -> an internet radio station's live stream, or 404/502 with a Result
 // Audio and image elements load cover and stream same-origin, so the cookie rides along.
@@ -680,6 +684,15 @@ export function navidromePreview({ env = process.env, client = createClient(env)
         if (pathname === '/cover') {
           if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { ok: false, error: 'Use GET.' });
           return await sendCover(client, response, searchParams);
+        }
+        if (pathname === '/artist-picture') {
+          if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { ok: false, error: 'Use GET.' });
+          const picture = await artistPicture(join(configDirectory(false), 'artists'), searchParams.get('name') ?? '');
+          if (!picture) return json(response, 404, { ok: false, error: 'There is no picture of this artist.' });
+          response.setHeader('content-type', picture.contentType);
+          response.setHeader('cache-control', 'no-store');
+          response.setHeader('x-content-type-options', 'nosniff');
+          return void response.end(picture.bytes);
         }
         if (pathname === '/stream') {
           if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { ok: false, error: 'Use GET.' });
