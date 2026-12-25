@@ -156,7 +156,7 @@ export const currentEntry = (s: PlayerState) => s.entryIds[s.index] as string | 
 // The position right now, not as of the last report. The browser asks its audio element; the
 // desktop counts forward from the engine's last report (every 250 ms), at most one second ahead.
 export function livePosition() {
-  if (web && state.index >= 0 && Number.isFinite(web.active.currentTime)) return web.active.currentTime;
+  if (web && state.index >= 0 && web.active.readyState >= HTMLMediaElement.HAVE_METADATA && Number.isFinite(web.active.currentTime)) return web.active.currentTime;
   if (!state.playing) return state.position;
   const ahead = state.buffering ? 0 : Math.min((performance.now() - positionAt) / 1000, 1);
   const raw = state.duration > 0 ? Math.min(state.duration, state.position + ahead) : state.position + ahead;
@@ -343,9 +343,17 @@ function webLoad(index: number, { play = true, startAt = 0, patch = {} }: { play
   if (startAt && web.active.readyState >= HTMLMediaElement.HAVE_METADATA) { web.active.currentTime = startAt; plays.startAt = 0; }
   set({ ...patch, index, position: startAt, duration: track.duration ?? 0, buffering: play, error: null, playing: false, playId: `web.${plays.instance}`,
     delivery: isStation(track) ? null : web.active.dataset.mp3 ? 'mp3-fallback' : 'original-requested' });
-  if (play) void web.active.play().catch(() => set({ playing: false, buffering: false }));
+  if (play) startAudio(web.active);
   session(track);
   saveSoon();
+}
+function startAudio(element: HTMLAudioElement) {
+  const instance = plays.instance;
+  void element.play().catch(error => {
+    // A new load supersedes the old play. Media errors have their own handler and MP3 retry.
+    if (instance !== plays.instance || error.name === 'AbortError' || element.error) return;
+    set({ playing: false, buffering: false, error: 'Playback could not start. Press play to try again.' });
+  });
 }
 // Play reporting in the browser and on Android, by time actually listened, with the desktop's
 // rule: songs of 30 seconds or less start but never finish, others finish at Settings' share.
@@ -374,7 +382,8 @@ if (web) {
     element.addEventListener('loadedmetadata', () => { if (mine() && plays.startAt) { element.currentTime = plays.startAt; plays.startAt = 0; } });
     element.addEventListener('durationchange', () => { if (mine() && Number.isFinite(element.duration)) set({ duration: element.duration }); });
     element.addEventListener('timeupdate', () => {
-      if (!mine()) return;
+      // Replacing the source can emit a zero before metadata arrives. Keep the retry position.
+      if (!mine() || element.readyState === HTMLMediaElement.HAVE_NOTHING) return;
       const position = element.currentTime;
       const step = position - plays.lastPosition;
       if (Math.abs(step) >= .25) {
@@ -876,6 +885,11 @@ export const player = {
     // A new connection may be another account on the same server, so the last one's searches go,
     // even those stored before this page load knew of an account.
     clearSearches();
+    if (window.squigglyDirect) {
+      // Choosing the built-in demo again restores its shared-account restrictions.
+      await checkAccess();
+      return { ok: true, value: { type: 'connected' } };
+    }
     searchesFor(webAccount({ connected: true, pageConnection: true, serverName: result.value.serverName }));
     set({ connected: true, pageConnection: true, serverName: result.value.serverName, error: null });
     void offerResume();
@@ -976,7 +990,12 @@ export const player = {
       if (state.index < 0) return;
       // A song that already ended starts over as a new play (and a new report), not a resume.
       if (web.active.ended) { webLoad(state.index); return; }
-      if (web.active.paused) void web.active.play().catch(() => undefined); else web.active.pause();
+      // A failed element rejects play() without another error event. Reload the source to retry.
+      if (web.active.error) { webLoad(state.index, { startAt: isStation(current(state)) ? 0 : state.position }); return; }
+      if (web.active.paused) {
+        set({ buffering: web.active.readyState < HTMLMediaElement.HAVE_FUTURE_DATA, error: null });
+        startAudio(web.active);
+      } else web.active.pause();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = web.active.paused ? 'paused' : 'playing';
       return;
     }

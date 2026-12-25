@@ -69,7 +69,8 @@ export function createDirectBridge(): DirectBridge {
   const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const startConnect = params.get('connect') === '1';
 
-  let client: SubsonicClient | null = startConnect ? null : new SubsonicClient(DEMO_CONNECTION, metrics, {}, { fetch: demoFetch });
+  const demo = new SubsonicClient(DEMO_CONNECTION, metrics, {}, { fetch: demoFetch });
+  let client: SubsonicClient | null = startConnect ? null : demo;
   let coverBase: string | null = client ? client.coverArtBase() : null;
   let serverName: string | null = client ? DEMO_SERVER_NAME : null;
   let pageConnection = false;
@@ -157,7 +158,9 @@ export function createDirectBridge(): DirectBridge {
       const decoded = Schema.decodeUnknownEither(ConnectionSchema)(input);
       if (Either.isLeft(decoded)) return { ok: false, error: 'Enter the server address, username, and password.' };
       const attempt = await Effect.runPromise(Effect.either(Effect.gen(function* () {
-        const address = yield* resolveServerAddress(decoded.right, makeClient);
+        const address = yield* resolveServerAddress(decoded.right, makeClient).pipe(
+          Effect.mapError(error => error.message.startsWith('No Navidrome server answered') ? new Unreachable(error.message) : error),
+        );
         if (address.type === 'plain-http') return address;
         const candidate = yield* Effect.try({
           try: () => makeClient(address.connection),
@@ -174,17 +177,18 @@ export function createDirectBridge(): DirectBridge {
         return { ok: false, error: msg };
       }
       if (attempt.right.type === 'plain-http') return { ok: true, value: attempt.right };
-      client = attempt.right.candidate;
+      const { candidate } = attempt.right;
+      pageConnection = candidate.baseUrl !== demo.baseUrl || decoded.right.username.trim().toLowerCase() !== DEMO_CONNECTION.username;
+      client = pageConnection ? candidate : demo;
       coverBase = client.coverArtBase();
-      serverName = hostName(client, attempt.right.info.name);
-      pageConnection = true;
+      serverName = pageConnection ? hostName(client, attempt.right.info.name) : DEMO_SERVER_NAME;
       reach.leave();
       return { ok: true, value: { serverName } };
     },
     async disconnect(): Promise<Result> {
-      client = null;
-      coverBase = null;
-      serverName = null;
+      client = startConnect ? null : demo;
+      coverBase = client?.coverArtBase() ?? null;
+      serverName = client ? DEMO_SERVER_NAME : null;
       pageConnection = false;
       reach.leave();
       return { ok: true, value: undefined };

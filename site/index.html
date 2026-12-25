@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://demo.navidrome.org; font-src 'self'; connect-src 'self' https://api.github.com; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: http:; font-src 'self'; connect-src 'self' https://api.github.com; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Squiggly, a music player for Navidrome</title>
   <meta name="description" content="Squiggly is a music player for Navidrome. It plays the original files and takes its colours from the sleeve. Windows, macOS, Linux, Android, and the browser.">
   <meta name="theme-color" content="#0d5a46">
@@ -50,7 +50,7 @@
     <section class="window" aria-label="The app">
       <div class="live" data-live-box>
           <a class="still" href="try/"><picture><source media="(max-width: 40rem)" srcset="phone-app.webp" width="780" height="1600"><img src="app.webp" width="1944" height="1140" alt="Squiggly with Shaking The Habitual by The Knife playing, beside a grid of records."></picture></a>
-          <iframe data-src="try/?embed=1" title="Squiggly, running in this page" allow="autoplay"></iframe>
+          <iframe inert data-src="try/?embed=1" title="Squiggly, running in this page" allow="autoplay"></iframe>
         </div>
       <p class="under"><a href="try/">Open the app full size</a> <button type="button" data-choose hidden>Connect your own server</button></p>
     </section>

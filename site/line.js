@@ -12,8 +12,8 @@ const sleeves = records.map(record => {
   image.src = record.cover; image.alt = ''; button.type = 'button'; button.setAttribute('aria-label', `Play ${record.title} by ${record.artist}`);
   button.append(image); item.append(button); hung.append(item);
   const sleeve = { item, button, angle: 0, speed: 0 };
-  button.addEventListener('click', () => { player.press(record); sleeve.speed += 90; });
-  button.addEventListener('pointerenter', event => { sleeve.speed += Math.sign(event.movementX || 1) * 45; });
+  button.addEventListener('click', () => { player.press(record); if (!still.matches) sleeve.speed += 90; });
+  button.addEventListener('pointerenter', event => { if (!still.matches) sleeve.speed += Math.sign(event.movementX || 1) * 45; });
   return sleeve;
 });
 
@@ -30,7 +30,7 @@ let page = 0, high = 0, X, Y, NX, NY, KIND, U, TOP, EASE, count = 0, width = 0, 
 const FREE = 0, NAME = 1, GROOVE = 2, SEEK = 3, STILL = 4, SHARP = 5;
 function build() {
   width = root.clientWidth; tall = innerHeight; line = Math.max(5.5, Math.min(13, width * .0092));
-  const small = width < 832, pen = [];
+  const small = matchMedia('(max-width: 52rem)').matches, pen = [];
   let kind = FREE;
   const go = (x, y, u = 0) => pen.push([x, y, kind, u]);
   const place = element => { const r = element.getBoundingClientRect(); return { l: r.left, t: r.top + scrollY, r: r.right, b: r.bottom + scrollY, w: r.width, h: r.height, x: r.left + r.width / 2, y: r.top + scrollY + r.height / 2 }; };
@@ -200,7 +200,8 @@ const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   const levels = player.levels(now), loud = levels.reduce((a, b) => a + b, 0) / 8;
-  phase += dt * (3 + loud * 9); lift += ((player.view.playing ? 1 : 0) - lift) * Math.min(1, dt * 5);
+  if (!still.matches) phase += dt * (3 + loud * 9);
+  lift += ((player.view.playing ? 1 : 0) - lift) * Math.min(1, dt * 5);
   const ratio = Math.min(2, devicePixelRatio || 1), w = width, h = Math.min(Math.round(high * 1.5), page), spare = (h - tall) / 2;
   if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
     canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio);
@@ -216,13 +217,13 @@ function frame(now) {
   if (still.matches) drawn = count - 1;
   else { const fast = drawn < nameEnd ? 560 : 5600; drawn = Math.min(aim, drawn + Math.min(fast * dt, Math.max(90 * dt, (aim - drawn) * dt * 7))); if (drawn < nameEnd) drawn = Math.min(nameEnd, drawn + fast * dt * .6); }
 
-  const duration = player.view.duration || 364, at = held ?? Math.min(1, player.position() / duration);
+  const duration = player.view.duration ?? 364, at = held ?? (duration ? Math.min(1, player.position() / duration) : 0);
   if (held === null) range.value = Math.round(at * 1000);
   const told = clock(at * duration); if ($at.textContent !== told) { $at.textContent = told; range.setAttribute('aria-valuetext', told); }
   const total = clock(duration); if ($of.textContent !== total) $of.textContent = total;
 
-  if (lift > .002) { spin = (spin + dt * 120 * lift) % 360; label.style.rotate = `${spin}deg`; }
-  sleeves.forEach((sleeve, i) => {
+  if (!still.matches && lift > .002) { spin = (spin + dt * 120 * lift) % 360; label.style.rotate = `${spin}deg`; }
+  if (!still.matches) sleeves.forEach((sleeve, i) => {
     sleeve.speed += (-sleeve.angle * 46 - sleeve.speed * 2.1) * dt + (Math.sin(now / 260 + i * 1.3) * levels[i] * 95) * dt;
     sleeve.angle += sleeve.speed * dt;
     if (Math.abs(sleeve.angle) + Math.abs(sleeve.speed) < .02) return;
@@ -270,10 +271,10 @@ function frame(now) {
 }
 let first = -1;
 const seekStart = () => { if (first < 0 || KIND[first] !== SEEK) first = KIND.indexOf(SEEK); return first; };
-let spin = 0, held = null, shown = -1;
+let spin = 0, held = null, shown = -1, release;
 const label = $('[data-disc] img'), range = $('[data-seek] input'), $at = $('[data-at]'), $of = $('[data-of]');
-range.addEventListener('input', () => { held = range.value / 1000; });
-range.addEventListener('change', () => { player.seek(range.value / 1000 * (player.view.duration || 0)); setTimeout(() => { held = null; }, 250); });
+range.addEventListener('input', () => { clearTimeout(release); held = range.value / 1000; if (still.matches) requestAnimationFrame(frame); });
+range.addEventListener('change', () => { player.seek(range.value / 1000 * (player.view.duration || 0)); release = setTimeout(() => { held = null; if (still.matches) requestAnimationFrame(frame); }, 250); });
 $('[data-disc]').addEventListener('click', () => player.toggle());
 
 // The pointer plucks the line as it crosses.
@@ -292,8 +293,18 @@ let painted = null;
 const player = stage(view => {
   const at = records.indexOf(view.record), [back, front] = PAIRS[at] ?? [view.room?.['--ground'], view.room?.['--ink']];
   if (back && painted !== back) { painted = back; wake(900); root.style.setProperty('--back', back); root.style.setProperty('--front', front); $('meta[name="theme-color"]').content = back; }
-  const cover = view.record?.cover ?? view.track?.cover; if (cover && label.getAttribute('src') !== cover) label.src = cover;
-  sleeves.forEach((sleeve, i) => sleeve.item.classList.toggle('on', i === at && view.playing));
+  const cover = view.record?.cover ?? view.track?.cover ?? (view.demo ? records[0].cover : '');
+  label.hidden = !cover;
+  if (cover && label.getAttribute('src') !== cover) label.src = cover;
+  sleeves.forEach((sleeve, i) => {
+    sleeve.button.disabled = !view.demo;
+    const playing = i === at && view.playing;
+    if (sleeve.item.classList.contains('on') !== playing) {
+      sleeve.item.classList.toggle('on', playing);
+      const name = `${playing ? 'Pause' : 'Play'} ${records[i].title} by ${records[i].artist}`;
+      sleeve.button.setAttribute('aria-label', name);
+    }
+  });
   if (still.matches && count) requestAnimationFrame(frame);
 });
 

@@ -12,22 +12,22 @@ import { records } from './records.js';
 export function startLive({ box, changed }) {
   const frame = box.querySelector('iframe');
   const embeds = matchMedia('(min-width: 60rem) and (hover: hover) and (pointer: fine)').matches;
-  const view = { room: null, record: records[0], track: null, playing: false, starting: false, duration: 0, volume: 100, demo: true, live: false, heard: false };
-  let api = null, wanted = null, settle = 0;
+  const view = { room: null, record: records[0], track: null, playing: false, starting: false, duration: 0, volume: 100, demo: true, live: false, choosing: false, error: null };
+  let api = null, wanted = null, settle = 0, timeout;
 
   const read = () => {
     const now = api.state();
     // A pressed sleeve has already changed the page. Wait for the app to catch up with it.
-    if (wanted && now.track?.albumId === wanted.id) wanted = null;
+    if (!now.demo || now.error || wanted && now.track?.albumId === wanted.id) wanted = null;
     if (!wanted) {
       view.room = now.room;
-      view.record = records.find(record => record.id === now.track?.albumId) ?? null;
+      view.record = now.demo ? records.find(record => record.id === now.track?.albumId) ?? null : null;
     }
-    Object.assign(view, { track: now.track, playing: now.playing, starting: now.starting || !!wanted, duration: now.duration, volume: now.volume, demo: now.demo });
-    view.heard ||= now.playing;
+    Object.assign(view, { track: now.track, playing: now.playing, starting: now.starting || !!wanted, duration: now.duration, volume: now.volume, demo: now.demo, choosing: now.choosing, error: now.error });
     changed(view);
   };
   const follow = () => {
+    clearTimeout(timeout);
     api = frame.contentWindow.squigglySite;
     // A new song arrives a moment before its sleeve's colours do, so take both together.
     api.subscribe(() => { clearTimeout(settle); settle = setTimeout(read, 90); });
@@ -39,8 +39,17 @@ export function startLive({ box, changed }) {
       read();
     });
   };
-  const load = () => { if (!frame.src) frame.src = frame.dataset.src; };
-  frame.inert = true;
+  const load = () => {
+    if (api || (frame.src && !view.error)) return;
+    frame.src = frame.dataset.src;
+    view.error = null;
+    timeout = setTimeout(() => {
+      wanted = null;
+      view.starting = false;
+      view.error = 'The player could not load. Press play to retry.';
+      changed(view);
+    }, 15000);
+  };
   addEventListener('message', event => {
     if (event.origin === location.origin && event.source === frame.contentWindow && event.data === 'squiggly:ready' && !api) follow();
   });
@@ -50,13 +59,14 @@ export function startLive({ box, changed }) {
     embeds,
     // Presses a sleeve: the page changes at once, and the app plays the record.
     play(record) {
-      view.record = record; view.room = record.room;
+      if (!view.demo) return;
       load();
+      view.error = null; view.record = record; view.room = record.room;
       wanted = record; view.starting = true;
       if (api) void api.play(record.id).then(ok => { if (!ok && wanted === record) { wanted = null; read(); } });
       changed(view);
     },
-    toggle() { if (api) api.toggle(); else this.play(view.record); },
+    toggle() { if (api && (view.track || !view.demo)) api.toggle(); else this.play(view.record ?? records[0]); },
     levels: count => view.playing && api ? api.levels(count) : null,
     seek: seconds => api?.seek(seconds),
     volume: percent => api?.volume(percent),

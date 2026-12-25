@@ -1,6 +1,6 @@
 import { elements } from './bridge/directInstall';
 import { current, getPlayer, livePosition, player, subscribePlayer } from './app/player';
-import { api } from './app/library';
+import { api, albumDetail, onLibraryReset } from './app/library';
 import './main';
 import './site.css';
 
@@ -14,7 +14,7 @@ export interface SiteState {
   track: { id: string; albumId: string | null; title: string; artist: string; album: string; cover: string } | null;
   playing: boolean; starting: boolean; duration: number; volume: number;
   // On the shared demo server, rather than one the visitor connected.
-  demo: boolean;
+  demo: boolean; choosing: boolean; error: string | null;
 }
 export interface SiteApi {
   state(): SiteState;
@@ -35,14 +35,9 @@ const ROOM = ['--ground', '--deck', '--ink', '--soft', '--accent', '--accent-tex
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach(listener => listener());
 
-// Records fetched for a press are kept, so pressing the same sleeve again plays at once.
-const records = new Map<string, ReturnType<typeof api.album>>();
-const record = (id: string) => {
-  let entry = records.get(id);
-  if (!entry) { entry = api.album(id); records.set(id, entry); void entry.then(result => { if (!result.ok) records.delete(id); }); }
-  return entry;
-};
 let asked = 0;
+onLibraryReset(() => { asked++; });
+const onDemo = () => getPlayer().connected && !getPlayer().pageConnection;
 
 // The analyser sits between the audio elements and the speakers, so an element only goes through
 // it once the audio context is known to run: a suspended one would silence the song.
@@ -72,9 +67,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) void
 
 // Safari on a phone only lets a page make sound from inside a tap, and the song's address may
 // arrive after it. An element loaded during a tap, even with nothing in it, may play later.
-function claimTap() {
-  if (elements.some(element => element.played.length)) return;
-  for (const element of elements) element.load();
+function claimTap(changingRecord = false) {
+  for (const element of elements) {
+    // A cued track has a URL but hasn't loaded yet. Never interrupt a pending play.
+    const cued = element.paused && element.preload === 'none' && element.readyState === HTMLMediaElement.HAVE_NOTHING;
+    if (!element.src || (changingRecord && cued && !getPlayer().starting)) element.load();
+  }
   try { void listen().context.resume().catch(() => undefined); } catch { /* No Web Audio here. */ }
 }
 function levels(count: number) {
@@ -96,28 +94,35 @@ if (new URLSearchParams(location.search).get('embed') === '1') {
       return {
         room: room ? Object.fromEntries(ROOM.map(name => [name, room.style.getPropertyValue(name).trim()])) : {},
         track: track ? { id: track.id, albumId: track.albumId ?? null, title: track.title, artist: track.artist, album: track.album, cover: track.coverArt ? api.coverUrl(track.coverArt, 160) : '' } : null,
-        playing: s.playing, starting: s.starting, duration: s.duration, volume: s.volume, demo: !s.pageConnection,
+        playing: s.playing, starting: s.starting, duration: s.duration, volume: s.volume, demo: onDemo(), choosing: s.choosingServer, error: s.error,
       };
     },
     position: livePosition,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async cue(albumId) {
-      const result = await record(albumId);
-      if (!result.ok || !result.value.tracks.length) return false;
+      if (!onDemo()) return false;
+      const mine = asked;
+      const result = await albumDetail(albumId);
+      if (mine !== asked || !result.ok || !result.value.tracks.length) return false;
       player.cue(result.value.tracks, 0);
       return true;
     },
     async play(albumId) {
-      claimTap();
+      if (!onDemo()) return false;
+      claimTap(true);
       const mine = ++asked;
-      const result = await record(albumId);
+      const result = await albumDetail(albumId);
       if (mine !== asked) return true;
-      return result.ok && await player.play(result.value.tracks, 0);
+      if (!result.ok) { player.showError(result.error); return false; }
+      return player.play(result.value.tracks, 0);
     },
-    toggle() { claimTap(); player.toggle(); },
+    toggle() { if (!getPlayer().starting) { claimTap(); player.toggle(); } },
     seek: seconds => player.seek(seconds),
     volume: percent => player.volume(percent),
-    chooseServer: on => player.chooseServer(on),
+    chooseServer(on) {
+      if (getPlayer().pageConnection) void player.disconnect();
+      else player.chooseServer(on);
+    },
     levels,
   };
   subscribePlayer(changed);
