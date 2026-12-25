@@ -1,0 +1,2 @@
+/* The app inside the website. A list that can't scroll yet passes the wheel on to the page. */
+html[data-untouched] :is(.page, .deck, .sections) { overflow: hidden !important; overscroll-behavior: auto !important; }

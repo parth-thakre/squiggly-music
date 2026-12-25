@@ -1,5 +1,32 @@
-import type { ConnectOutcome, Connection, LibraryApi, Reachability, Result } from '../../../../../packages/core/contracts';
+import type { ConnectOutcome, Connection, LibraryApi, Reachability, Result, Track } from '../../../../../packages/core/contracts';
 import { OUT_OF_REACH, PROBE_TIMEOUT, Reach, type ProbeOutcome } from '../../../../../packages/core/reach';
+
+/** What the website's copy of the app installs in place of a host (bridge/directInstall.ts). */
+export interface DirectBridge {
+  library: LibraryApi;
+  session: {
+    status(): Promise<WebSessionStatus>;
+    connect(connection: Connection): Promise<Result<{ serverName: string } | Extract<ConnectOutcome, { type: 'plain-http' }>>>;
+    disconnect(): Promise<Result>;
+    signIn(password: string): Promise<Result>;
+    signOut(): Promise<Result>;
+  };
+  reach: {
+    get(): Reachability;
+    subscribe(listener: (state: Reachability) => void): () => void;
+    retry(passive?: boolean): Promise<ProbeOutcome | null>;
+    leave(): void;
+  };
+  streamUrl(track: Track, mp3?: boolean): string;
+}
+
+declare global {
+  interface Window {
+    squigglyDirect?: DirectBridge;
+  }
+}
+
+const direct = typeof window !== 'undefined' ? window.squigglyDirect : undefined;
 
 // Browser build only: the host runs the real OpenSubsonic connector, with the login this page
 // gave it (connect) or one from its environment. See scripts/navidrome-preview.ts for the /api
@@ -77,7 +104,7 @@ export function createWebLibrary(fetcher: Fetch, options: { timers?: Constructor
 const web = createWebLibrary((...args) => fetch(...args));
 const call = web.call;
 /** Whether this page's server answers. The page subscribes to show the notice and stop asking. */
-export const webReach = web.webReach;
+export const webReach = direct?.reach ?? web.webReach;
 
 export interface WebSessionStatus {
   /** The host has a password. */
@@ -92,7 +119,7 @@ export interface WebSessionStatus {
 }
 const unreachable: WebSessionStatus = { signedIn: false, required: true, connected: false, serverName: null, pageConnection: false };
 
-export const webSession = {
+export const webSession = direct?.session ?? {
   /** Unreachable hosts read as signed out. */
   async status(): Promise<WebSessionStatus> {
     const { result } = await request<Partial<WebSessionStatus>>('/api/session', { method: 'GET' });
@@ -128,7 +155,7 @@ export const webSession = {
   },
 };
 
-export const previewLibrary: LibraryApi = {
+export const previewLibrary: LibraryApi = direct?.library ?? {
   albums: (type, offset, size, years) => call('albums', years ? [type, offset, size, years] : [type, offset, size]),
   album: id => call('album', [id]),
   artists: () => call('artists', []),

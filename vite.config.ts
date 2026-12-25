@@ -16,6 +16,23 @@ const androidEntry: Plugin = {
   transformIndexHtml: { order: 'pre', handler: html => html.replace('src="/src/main.tsx"', 'src="../../android/web/main.ts"') },
 };
 
+// The website's copy of the app (`npm run build:site`, output in site/try/): static files that talk
+// to Navidrome's demo server, or the visitor's own, from the page (src/bridge/directLibrary.ts).
+const siteEntry: Plugin = {
+  name: 'squiggly-site-entry',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: html => html
+      .replace('src="/src/main.tsx"', 'src="/src/siteMain.ts"')
+      .replace('href="/manifest.webmanifest"', 'href="./manifest.webmanifest"')
+      .replace('href="/icon.svg"', 'href="./icon.svg"')
+      .replace(
+        /content="default-src 'self';[^"]*"/,
+        'content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob: https: http:; media-src \'self\' blob: https: http:; connect-src \'self\' https: http:; object-src \'none\'; base-uri \'self\'; form-action \'none\'"',
+      ),
+  },
+};
+
 // The browser build talks to the library through scripts/navidrome-preview.ts. Both servers
 // listen on 127.0.0.1 unless `--host` says otherwise; see that file before exposing them.
 const allowedHosts = [hostname(), ...(process.env.SQUIGGLY_PREVIEW_HOST ? [process.env.SQUIGGLY_PREVIEW_HOST] : [])];
@@ -25,6 +42,10 @@ export default defineConfig(({ mode }) => mode === 'android' ? {
   root: 'apps/desktop/renderer', plugins: [react(), androidEntry, androidNotices(), devServerCsp()],
   define: { __SQUIGGLY_VERSION__: JSON.stringify(version) },
   build: { outDir: resolve('out/android-web'), emptyOutDir: true },
+} : mode === 'site' ? {
+  base: './',
+  root: 'apps/desktop/renderer', plugins: [react(), siteEntry],
+  build: { outDir: resolve('site/try'), emptyOutDir: true },
 } : {
   root: 'apps/desktop/renderer', plugins: [react(), navidromePreview(), devServerCsp()],
   build: { outDir: resolve('out/web'), emptyOutDir: true },
