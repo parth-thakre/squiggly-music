@@ -132,12 +132,12 @@ export class NativePlayer {
   }
   // starts: entries mpv began loading (start-file). seeks: seeks mpv carried out, the host's own
   // and loop-file's, which goes back to the start of a repeating song by seeking. outputFailed:
-  // the first entry that ended because the audio output wouldn't open, by mpv's playlist entry id
+  // the entries that ended because the audio output wouldn't open, by mpv's playlist entry id
   // (null before client API 1.108).
-  drainEvents(): { error: string | null; shutdown: boolean; starts: number; seeks: number; outputFailed: { entry: number | null } | null } {
+  drainEvents(): { error: string | null; shutdown: boolean; starts: number; seeks: number; outputFailed: { entry: number | null }[] } {
     let error: string | null = null;
     let starts = 0, seeks = 0;
-    let outputFailed: { entry: number | null } | null = null;
+    const outputFailed: { entry: number | null }[] = [];
     // Limit work per tick even if a backend floods its event queue.
     for (let i = 0; i < 100; i++) {
       const pointer = this.waitEvent(this.handle, 0);
@@ -150,8 +150,8 @@ export class NativePlayer {
       if (event.event_id === 7 && event.data) {
         const end = koffi.decode(event.data, this.supportsStopKeepPlaylist ? EndFileEntry : EndFile) as { reason: number; error: number; playlist_entry_id?: number | bigint };
         if (end.reason === 4) error = playbackError(end.error);
-        if (end.reason === 4 && end.error === AO_INIT_FAILED && !outputFailed) {
-          outputFailed = { entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) };
+        if (end.reason === 4 && end.error === AO_INIT_FAILED) {
+          outputFailed.push({ entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) });
         }
       }
     }

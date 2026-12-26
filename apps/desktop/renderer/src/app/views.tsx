@@ -25,7 +25,7 @@ import { KeySettings } from './commands/KeySettings';
 import { ExtensionsSettings, ExtensionSections } from './extensions';
 import { ThemeSettings } from './theme/ThemeSettings';
 import { nameColour } from './palette';
-import { ArtistRoom, hasNoPicture, isPlain, LeadRoom, noPicture, pictureUrl, type Seen, SleeveRoom, sleevesOf, StripRoom, StripSleeve } from './artistRoom';
+import { ArtistRoom, hasNoPicture, isPlain, LeadRoom, noPicture, pictureUrl, type Seen, SleeveRoom, sleevesOf, StripRoom, StripSleeve, wantsNoPicture } from './artistRoom';
 import { RatingStars, ratingOf } from './ratings';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronRight, List, MoreHorizontal, Plus, Radio as RadioIcon, Shuffle as ShuffleIcon } from 'lucide-react';
@@ -598,7 +598,7 @@ function ArtistIndex({ artists }: { artists: Artist[] }) {
 function ArtistPicture({ artist }: { artist: Artist }) {
   const own = pictureUrl(artist.name, 640);
   const [missing, setMissing] = useState(() => !own || hasNoPicture(artist.name));
-  const [plain, setPlain] = useState(false);
+  const [plain, setPlain] = useState(() => wantsNoPicture(artist.name));
   if (plain) return <NameTile name={artist.name} />;
   return missing ? <Cover id={artist.coverArt} name={artist.name} size={600} className="tile-picture" portrait fallback={<NameTile name={artist.name} />} />
     : <img className="cover tile-picture" src={own!} alt="" loading="lazy" decoding="async" onLoad={event => { if (isPlain(event.currentTarget)) setPlain(true); }}

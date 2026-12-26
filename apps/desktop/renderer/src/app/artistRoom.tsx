@@ -7,18 +7,21 @@ import { isQuiet, type Palette, picturePaletteOf } from './palette';
 import { useActiveTheme, themePalette } from './theme';
 
 // The listener's own picture of an artist, from <config>/artists on the desktop or on the browser
-// build's host. The Android app has no such folder.
+// build's host. The Android app and the website's demo have no such folder.
 // `width` asks for a smaller copy where the host can make one (the desktop can).
 const changed = new Map<string, number>();
 // Artists found to have no picture of the listener's, so a wall of them doesn't ask again.
 const without = new Set<string>();
+// Those whose picture is the blank one: none is wanted, not even the server's (isPlain).
+const blank = new Set<string>();
 // Decoded local artist photos cached by name, so revisiting Home or an artist renders without jumping.
 const seenPhotos = new Map<string, Seen>();
-onLibraryReset(() => { without.clear(); seenPhotos.clear(); });
+onLibraryReset(() => { without.clear(); blank.clear(); seenPhotos.clear(); });
 export const hasNoPicture = (name: string) => without.has(name);
+export const wantsNoPicture = (name: string) => blank.has(name);
 export const noPicture = (name: string) => { without.add(name); seenPhotos.delete(name); };
 export function pictureUrl(name: string, width?: number): string | null {
-  if (window.squigglyAndroid) return null;
+  if (window.squigglyAndroid || window.squigglyDirect) return null;
   // A picture changed while the app runs gets a new address, or the page would keep the old one.
   const query = new URLSearchParams({ ...(width ? { width: String(width) } : {}), ...(changed.has(name) ? { v: String(changed.get(name)) } : {}) });
   if (window.squiggly) return `squiggly-art://artist/${encodeURIComponent(name)}${query.size ? `?${query}` : ''}`;
@@ -29,13 +32,14 @@ export function pictureUrl(name: string, width?: number): string | null {
 // A picture one pixel wide says to show none, not even the server's (often a film's poster).
 export const isPlain = (image: HTMLImageElement) => image.naturalWidth <= 1;
 
+class Blank extends Error {}
 export type Seen = { url: string; palette: Palette | null };
 async function see(url: string): Promise<Seen> {
   const image = new Image();
   image.crossOrigin = 'anonymous';
   image.src = url;
   await image.decode();
-  if (isPlain(image)) throw new Error('No picture is wanted.');
+  if (isPlain(image)) throw new Blank('No picture is wanted.');
   let palette: Palette | null = null;
   try { palette = picturePaletteOf(image); } catch { /* The picture still shows; the page keeps the room's colours. */ }
   return { url, palette };
@@ -107,8 +111,8 @@ function usePhoto(name: string | null, version = 0): Seen | null | undefined {
     void see(url).then(photo => {
       if (name) seenPhotos.set(name, photo);
       if (live) setFound({ name, version, photo });
-    }, () => {
-      if (name) { without.add(name); seenPhotos.delete(name); }
+    }, error => {
+      if (name) { noPicture(name); if (error instanceof Blank) blank.add(name); }
       if (live) setFound({ name, version, photo: null });
     });
     return () => { live = false; };
@@ -140,7 +144,7 @@ export function ArtistRoom({ name, covers, children }: { name: string; covers: r
     setProblem(null);
     try {
       const result = await configApi!.chooseArtistPicture(name);
-      if (!result.ok) setProblem(result.error); else if (result.value) { without.delete(name); seenPhotos.delete(name); changed.set(name, Date.now()); setVersion(v => v + 1); }
+      if (!result.ok) setProblem(result.error); else if (result.value) { without.delete(name); blank.delete(name); seenPhotos.delete(name); changed.set(name, Date.now()); setVersion(v => v + 1); }
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
   };
   const button = configApi && photo !== undefined && <button type="button" className="artist-picture-change" onClick={() => void change()}>{photo ? 'Change picture' : 'Add a picture'}</button>;

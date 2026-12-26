@@ -16,7 +16,7 @@ export async function artistPictureFiles(dir: string, name: string): Promise<str
   const key = artistKey(name);
   if (!key) return [];
   let files: string[];
-  try { files = await readdir(dir); } catch { return []; }
+  try { files = (await readdir(dir, { withFileTypes: true })).filter(item => !item.isDirectory()).map(item => item.name); } catch { return []; }
   return files.filter(file => {
     const extension = extname(file);
     return !file.startsWith('.') && extension.toLowerCase() in TYPES && artistKey(file.slice(0, -extension.length)) === key;
@@ -48,13 +48,15 @@ export async function setArtistPicture(dir: string, name: string, from: string, 
   // Read before anything is moved: the chosen file may be the one being replaced.
   const old = await artistPictureFiles(dir, name);
   if (old.includes(from)) return;
-  // Windows refuses these characters, and a trailing dot or space. Keep the full alphanumeric key
+  // Windows refuses these characters, a trailing dot or space, and its device names ("Con"). A
+  // leading dot (".38 Special") would hide the file. Keep the full alphanumeric key
   // intact so artistPictureFiles can always find the saved file again.
-  const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
+  const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '');
   const trimmed = cleaned.slice(0, 120).replace(/[. ]+$/, '');
   const safe = artistKey(trimmed) === key ? trimmed : artistKey(cleaned) === key && cleaned.length <= 240 ? cleaned : key.slice(0, 240);
+  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(safe);
   if (artistKey(safe) !== key) throw new Error('This artist name is too long to save a picture under.');
-  const dest = join(dir, safe + extension);
+  const dest = join(dir, (reserved ? '_' : '') + safe + extension);
   const staged = join(dir, `.tmp-${randomUUID()}${extension}`);
   await copyFile(from, staged);
   const moved: { original: string; backup: string }[] = [];
@@ -71,6 +73,7 @@ export async function setArtistPicture(dir: string, name: string, from: string, 
     throw error;
   }
   for (const { backup } of moved) {
-    try { await discard(backup); } catch { await unlink(backup).catch(() => undefined); }
+    // One that can't go to the trash stays beside the new one, under its hidden name.
+    await discard(backup).catch(() => undefined);
   }
 }
