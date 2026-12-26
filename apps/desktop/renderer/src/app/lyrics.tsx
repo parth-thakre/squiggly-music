@@ -353,7 +353,8 @@ function sungWords(line: LyricLine | undefined, sung: boolean) {
   });
 }
 
-const ROOM_LINES = 3, GAP = 18;
+// EDGE: what the fade at the foot of `.deck-lyrics` (app.css) covers, less a line's own padding.
+const ROOM_LINES = 3, GAP = 18, EDGE = 6;
 function DeckLines({ track, spare }: { track: Track; spare: number }) {
   const { lyrics } = useLyrics(track);
   const playing = usePlayer(s => s.playing);
@@ -367,7 +368,8 @@ function DeckLines({ track, spare }: { track: Track; spare: number }) {
 
   // Whether three lines fit, and the list moved so the current line sits a little above the
   // middle. Early on the first line stays at the top (GAP below the stars) rather than leaving
-  // the room above empty; the top fades only once lines have gone past it.
+  // the room above empty. A line shows whole or not at all, fading as a line toward the foot, so
+  // the edges never cut through its words; the current one always shows.
   useLayoutEffect(() => {
     const view = box.current, ol = list.current;
     if (!view || !ol) return;
@@ -379,9 +381,19 @@ function DeckLines({ track, spare }: { track: Track; spare: number }) {
       // hovering near the threshold never oscillates between showing and hiding on every frame.
       setRoom(was => spare >= need + (was ? 8 : 12));
       if (!line) return;
-      const shift = Math.min(GAP, Math.round(view.clientHeight * .42 - line.offsetTop - line.offsetHeight / 2));
+      // The first line with room above the current one starts the list, so none is left cut or a gap.
+      const lines = Array.from(ol.children as HTMLCollectionOf<HTMLElement>);
+      const above = line.offsetTop + line.offsetHeight / 2 - view.clientHeight * .42;
+      const first = lines.find(li => li === line || li.offsetTop >= above)!;
+      const shift = GAP - first.offsetTop;
+      const shown = lines.map(li => {
+        const top = li.offsetTop + shift, foot = top + li.offsetHeight;
+        if (li === line) return 1;
+        if (top < GAP || foot > view.clientHeight - EDGE) return 0;
+        return Math.min(1, 1.5 - (top + foot) / 2 / view.clientHeight);
+      });
+      lines.forEach((li, k) => { li.style.opacity = String(shown[k]); });
       ol.style.transform = `translateY(${shift}px)`;
-      view.classList.toggle('scrolled', shift < GAP);
     };
     place();
     const observer = new ResizeObserver(place);

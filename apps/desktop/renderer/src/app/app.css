@@ -705,15 +705,14 @@ kbd { font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The deck's lyrics (lyrics.tsx, DeckLyrics) take whatever room the deck has spare, and none it
    doesn't: with less than three lines' room they're there only to be measured. */
 .deck-lyrics { position: relative; flex: 1 1 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: none; border: 0; text-align: left; color: inherit; cursor: pointer;
-  mask-image: linear-gradient(#000 52%, transparent 94%); }
-.deck-lyrics.scrolled { mask-image: linear-gradient(transparent, #000 22%, #000 52%, transparent 94%); }
-/* The last line fades out clear of the rule over the deck's links. */
+  /* Softens lines on their way in and out; at rest every line shown is clear of it (DeckLines). */
+  mask-image: linear-gradient(transparent, #000 10px, #000 calc(100% - 10px), transparent); }
 @media (min-width: 761px) { .deck-lyrics:not(.no-room) { margin-bottom: 10px; } }
 .deck-lyrics.no-room { position: absolute; inset: 0; visibility: hidden; }
 .deck-lyrics ol { position: absolute; inset: 0 0 auto; margin: 0; padding: 0; list-style: none; transition: transform .6s cubic-bezier(.3, .7, .2, 1);
   font: var(--display-weight) calc(17px * var(--display-size))/1.3 var(--font-display); }
 /* Soft, not the sheet's dimmer upcoming lines: at this size they'd fall short of AA contrast. */
-.deck-lyrics li { padding: .2em 0; color: var(--soft); text-wrap: pretty; transition: color .5s ease; }
+.deck-lyrics li { padding: .2em 0; color: var(--soft); text-wrap: pretty; transition: color .5s ease, opacity .5s ease; }
 .deck-lyrics li.current { color: var(--ink); }
 .deck-lyrics:hover li.current { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
 @media (prefers-reduced-motion: reduce) { .deck-lyrics ol, .deck-lyrics li { transition: none; } }
