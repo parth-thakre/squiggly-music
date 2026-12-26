@@ -549,7 +549,7 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
     if (moving || action.type === 'play' || action.type === 'device') followEvents();
     // News from just now (playing through the system default) hasn't been seen yet.
     const news = notice !== before && action.type !== 'device' ? notice : null;
-    if (moving) { dropped = pendingSeek; droppedStart = startFor; if (action.type !== 'seek') native.expect(null); }
+    if (moving) { dropped = pendingSeek; droppedStart = startFor; }
     player.error = null; notice = null;
     if (news) showNotice(news.text, news.polls);
     // A resume waiting on its position: a new queue sets its own pause state, stop and clear stay
