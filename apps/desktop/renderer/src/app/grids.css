@@ -22,12 +22,6 @@
 .album-grid .sleeve-words { margin-top: var(--caption-gap); }
 .album-grid .grid-name, .album-grid .grid-sub { line-height: var(--caption-line); }
 .album-grid .grid-sub { margin-top: var(--artist-gap); }
-.album-grid .grid-sub .link {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  vertical-align: top;
-}
 .album-grid .grid-name .wave { margin-top: calc((var(--caption-line) - 8px) / 2); }
 .grid-edition { font-size: var(--t-small); font-weight: 400; color: var(--soft); }
 

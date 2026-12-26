@@ -27,7 +27,7 @@ export function relocateEntry<T extends PlayableTrack>(native: PlaylistEngine, q
 // native failure part-way leaves both describing the same list. `live` is false after a
 // legacy argument-less stop: mpv's playlist is then empty and only the private copy remains.
 export function editQueue<T extends PlayableTrack>(native: PlaylistEngine, queue: T[], live: boolean, edit: Edit<T>) {
-  const current = live ? native.number('playlist-pos') ?? -1 : -1;
+  const current = native.number('playlist-pos') ?? -1;
   switch (edit.type) {
     case 'queue-add': {
       if (!edit.tracks.length) throw new Error('Choose at least one track.');
@@ -81,7 +81,7 @@ export function editQueue<T extends PlayableTrack>(native: PlaylistEngine, queue
 // are put in random order, one playlist-move at a time, so mpv's playlist and the host's copy stay
 // the same list throughout. The current entry and those before it keep their places.
 export function shuffleQueue<T extends PlayableTrack & { entry: string }>(native: PlaylistEngine, queue: T[], live: boolean) {
-  const position = () => live ? native.number('playlist-pos') ?? -1 : -1;
+  const position = () => native.number('playlist-pos') ?? -1;
   let current = position();
   let playing = queue[current]?.entry;
   let wanted = shuffleOrder(queue.length, current).map(index => queue[index]);

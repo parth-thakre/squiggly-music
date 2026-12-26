@@ -50,7 +50,7 @@ onLibraryReset(() => standIns.clear());
 // `portrait`: an artist's picture. The server's stock picture gives way to the artist's initial,
 // so every artist without a picture looks the same.
 // `eager`: above-the-fold hero or deck art, loaded immediately at high priority.
-export const Cover = memo(function Cover({ id, name, size, className, portrait = false, eager = false }: { id: string | null | undefined; name: string; size: number; className?: string; portrait?: boolean; eager?: boolean }) {
+export const Cover = memo(function Cover({ id, name, size, className, portrait = false, eager = false, fallback }: { id: string | null | undefined; name: string; size: number; className?: string; portrait?: boolean; eager?: boolean; fallback?: ReactNode }) {
   const [failedId, setFailedId] = useState<string | null>(null);
   const [plainId, setPlainId] = useState<string | null>(null);
   // A cover that failed is retried once the component shows another one and comes back.
@@ -59,7 +59,7 @@ export const Cover = memo(function Cover({ id, name, size, className, portrait =
   const known = portrait && !!id && standIns.get(id) === true;
   const plain = known || (portrait && !!id && plainId === id);
   const classes = `cover${className ? ` ${className}` : ''}`;
-  if (!id || failed || plain) return <div className={`${classes} cover-type${size <= 160 ? ' initial' : ''}`} role="img" aria-label={`${name}, no cover art`}><span>{size <= 160 ? Array.from(name.trim())[0]?.toUpperCase() : splitTitle(name).main}</span></div>;
+  if (!id || failed || plain) return fallback ?? <div className={`${classes} cover-type${size <= 160 ? ' initial' : ''}`} role="img" aria-label={`${name}, no cover art`}><span>{size <= 160 ? Array.from(name.trim())[0]?.toUpperCase() : splitTitle(name).main}</span></div>;
   const loading = eager ? 'eager' : 'lazy';
   const fetchPriority = eager ? 'high' : undefined;
   if (!portrait) return <img className={classes} src={api.coverUrl(id, size)} alt="" loading={loading} fetchPriority={fetchPriority} decoding="async"
@@ -105,14 +105,11 @@ function paletteOf(coverArt: string) {
 // for before the 64px palette so the desktop main process serves both from one upstream request.
 const earlyImages: HTMLImageElement[] = [];
 const warmedCovers = new Set<string>();
-const earlyListeners = new Set<() => void>();
-const onEarly = (listener: () => void) => { earlyListeners.add(listener); return () => { earlyListeners.delete(listener); }; };
 onLibraryReset(() => { warmedCovers.clear(); earlyImages.length = 0; });
 function markCoverWarm(coverArt: string) {
   if (warmedCovers.has(coverArt)) return;
   warmedCovers.add(coverArt);
   if (warmedCovers.size > 160) warmedCovers.delete(warmedCovers.values().next().value!);
-  for (const listener of earlyListeners) listener();
 }
 export function useNextCover(coverArt: string | null | undefined, size: number) {
   useEffect(() => {
@@ -131,9 +128,6 @@ export function useNextCover(coverArt: string | null | undefined, size: number) 
     return () => clearTimeout(timer);
   }, [coverArt, size]);
 }
-// Whether the next song's sleeve has been asked for (or already loaded at full deck size), so it
-// shows at once when warm and waits only briefly behind the current song when cold.
-export const useNextCoverAsked = (coverArt: string | null | undefined) => useSyncExternalStore(onEarly, () => !!coverArt && warmedCovers.has(coverArt));
 
 // Real titles carry qualifiers: "(Original Motion Picture Soundtrack)", "- Single", "[From "Film"]".
 // Only recognised release qualifiers split off, so "I'm Gonna Be (500 Miles)" stays whole.

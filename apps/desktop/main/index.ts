@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { rm, statfs, writeFile } from 'node:fs/promises';
+import { rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Effect, Either, Schema } from 'effect';
 import iconPath from './assets/icon.png?asset';
@@ -41,6 +41,7 @@ import { AUDIO_EXTENSIONS, checkAudioPaths, isLocalCover, readLocalCover } from 
 import { localLocation, openLocalFiles, withLocalPaths } from './localPaths';
 import { withAdds } from './restoreQueue';
 import { configDirectory } from './config';
+import { artistPicture, artistPictureFiles } from './artistPictures';
 import { startConfigFolder } from './configBridge';
 import { extensionScheme, startExtensions } from './extensions/electron';
 import { KeptStore } from './keptStore';
@@ -352,11 +353,35 @@ const trackById = (id: string) => knownTracks.get(id) ?? keptStore?.track(id);
 // CORS lets the renderer read cover pixels on a canvas for its palette.
 // squiggly-ext serves extension renderer modules (see extensions/electron.ts).
 protocol.registerSchemesAsPrivileged([{ scheme: 'squiggly-art', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }, extensionScheme]);
+// A picture at the width the Artists wall shows it, made once for each file: the wall would
+// otherwise decode a few hundred full-size banners. Formats nativeImage can't read go whole.
+const artistThumbnails = new Map<string, { bytes: Uint8Array<ArrayBuffer>; contentType: string }>();
+async function artistThumbnail(dir: string, name: string, width: number) {
+  if (width < 64 || width > 1200) return artistPicture(dir, name);
+  const [file] = await artistPictureFiles(dir, name);
+  if (!file) return null;
+  const key = `${file}|${(await stat(file)).mtimeMs}|${Math.round(width)}`;
+  const made = artistThumbnails.get(key);
+  if (made) return made;
+  const picture = await artistPicture(dir, name);
+  if (!picture) return null;
+  const image = nativeImage.createFromBuffer(Buffer.from(picture.bytes));
+  if (image.isEmpty() || image.getSize().width <= width) return picture;
+  const small = { bytes: new Uint8Array(image.resize({ width: Math.round(width), quality: 'good' }).toJPEG(86)), contentType: 'image/jpeg' };
+  artistThumbnails.set(key, small);
+  if (artistThumbnails.size > 400) artistThumbnails.delete(artistThumbnails.keys().next().value!);
+  return small;
+}
 async function serveCover(request: Request): Promise<Response> {
   const cors = { 'access-control-allow-origin': '*' };
   const missing = () => new Response(null, { status: 404, headers: cors });
   try {
     const url = new URL(request.url);
+    // An artist's picture from the config folder. Never cached: the file can be changed by hand.
+    if (request.method === 'GET' && url.hostname === 'artist') {
+      const picture = config ? await artistThumbnail(config.artists, decodeURIComponent(url.pathname.slice(1)), Number(url.searchParams.get('width')) || 0) : null;
+      return picture ? new Response(picture.bytes, { headers: { ...cors, 'content-type': picture.contentType, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } }) : missing();
+    }
     if (request.method !== 'GET' || url.hostname !== 'cover') return missing();
     const id = Schema.decodeUnknownEither(IdSchema)(decodeURIComponent(url.pathname.slice(1)));
     if (Either.isLeft(id)) return missing();

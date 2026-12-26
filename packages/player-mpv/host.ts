@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { emptyAudio, emptyPlayer, listedDevice, type RepeatMode, QUEUE_LIMIT } from '../core/contracts';
-import { preceding, RESTART_AFTER, shuffleOrder } from '../core/playOrder';
+import { following, preceding, RESTART_AFTER, shuffleOrder } from '../core/playOrder';
+import { OUTPUT_FAILED } from '../core/playbackErrors';
 import { NativePlayer } from './native';
 import { clearPlayerSession } from './session';
 import { editQueue, relocateEntry, shuffleQueue } from './queue';
@@ -132,6 +133,7 @@ const port = {
   on: (_event: 'message', callback: (event: { data: HostRequest }) => void) => process.on('message', data => callback({ data: data as HostRequest })),
 };
 function resetTrack() {
+  held = null;
   // Whatever plays next starts a new play, even the same entry.
   playEntry = undefined; startPending = false;
   player = { ...player, currentIndex: -1, playing: false, position: 0, duration: 0, stationTitle: null, fromDevice: false, streamKbps: null,
@@ -261,7 +263,7 @@ function followDevices() {
   const device = player.devices.find(d => d.name === chosenDevice);
   if (!device) useDefault('missing');
   else if (fallback === 'missing') {
-    native.set('audio-device', chosenDevice); fallback = null;
+    native.set('audio-device', chosenDevice); fallback = null; retriedEntry = undefined;
     showNotice(`Switched back to ${device.description}.`, 20);
   }
 }
@@ -303,13 +305,31 @@ function recoverOutput(failed: { entry: number | null }, before: { index: number
     pendingSeek = { ...seek, opening, sent: false, polls: 0 };
     if (opening) watchOpening(); else stopOpeningChecks();
   }
-  // mpv has already moved on, or is about to. playlist-play-index restarts even the entry it
-  // still holds, where setting playlist-pos to it would be ignored; older mpv lacks it.
-  try { native.command('playlist-play-index', String(index)); } catch { native.set('playlist-pos', String(index)); }
+  // Songs after it that failed on the old output too say nothing of the new one.
+  dropEvents();
+  // mpv has already moved on, or is about to.
+  restartEntry(index);
   // The same play when it's the song that was playing; its start-file is still to come.
   if (playEntry !== item.entry) { playEntry = item.entry; newPlay(); }
   startPending = true; hostSeek = 4;
   return true;
+}
+// playlist-play-index restarts even the entry mpv still holds, where setting playlist-pos to it
+// would be ignored; older mpv lacks it.
+function restartEntry(index: number) {
+  if (!native) return;
+  const already = native.number('playlist-pos') === index;
+  try { native.command('playlist-play-index', String(index)); }
+  catch { native.set('playlist-pos', String(index)); if (already) return; }
+  native.expect(index);
+}
+// Next or Previous, as mpv does it. At the end of the queue it may go nowhere.
+function step(command: 'playlist-next' | 'playlist-prev') {
+  if (!native) return;
+  const from = native.number('playlist-pos');
+  native.command(command, 'weak');
+  const to = native.number('playlist-pos') ?? -1;
+  if (to >= 0 && to !== from) native.expect(to);
 }
 function stopOpeningChecks() { clearInterval(openingTimer); openingTimer = undefined; }
 function watchOpening() {
@@ -393,6 +413,87 @@ function failEngine(message: string) {
   // Main also enforces a process deadline after receiving the crash snapshot.
   setTimeout(() => exit(1), 1000).unref();
 }
+// The song whose output wouldn't open, on the system default either (recoverOutput). mpv drops
+// such a song and tries the next, and would go through the whole queue that way, so it's stopped
+// and the song stays current here, where it was, until something plays.
+// `failed`: no other output has been chosen since.
+let held: { entry: string; seconds: number; failed: boolean } | null = null;
+const heldIndex = () => held ? playableQueue.findIndex(item => item.entry === held!.entry) : -1;
+const currentIndex = () => held ? heldIndex() : reloadPlaylistAfterStop ? -1 : native?.number('playlist-pos') ?? -1;
+// For queue edits, which keep the current entry in its place: mpv has none while a song is held.
+const editor = {
+  command: (...args: string[]) => native!.command(...args),
+  number: (name: string) => name === 'playlist-pos' ? currentIndex() : native!.number(name),
+};
+function holdSong(failed: { entry: number | null }, before: { index: number; position: number }) {
+  if (!native) return;
+  const index = entryIndex(failed.entry) ?? before.index;
+  const item = playableQueue[index];
+  if (!item) return;
+  // Where it was going to open, or had got to.
+  const seconds = isStationAt(index) ? 0 : pendingSeek?.entry === item.entry ? pendingSeek.seconds
+    : startFor?.entry === item.entry ? startFor.seconds : index === before.index ? before.position : 0;
+  const resuming = pendingSeek?.resume === true;
+  pendingSeek = null; stopOpeningChecks(); clearStart();
+  if (native.supportsStopKeepPlaylist) native.command('stop', 'keep-playlist');
+  else { native.command('stop'); reloadPlaylistAfterStop = true; }
+  // mpv's pause stays as the listener left it: choosing another output plays on unless they paused.
+  if (resuming) native.set('pause', 'no');
+  held = { entry: item.entry, seconds, failed: true };
+  // What it plays later is the same play.
+  if (playEntry !== item.entry) { playEntry = item.entry; newPlay(); }
+  notice = null; player.error = OUTPUT_FAILED;
+}
+// Plays from a held song: that one where it was, or the one Next or Previous goes to.
+function playHeld(index: number, seconds = 0) {
+  const item = playableQueue[index];
+  if (!native || !held || !item) return;
+  dropEvents();
+  // Paused until it's at its place, as a restored queue is (see pendingSeek).
+  const opening = seconds > 0 && setStart(item.entry, seconds);
+  native.set('pause', seconds > 0 ? 'yes' : 'no');
+  if (reloadPlaylistAfterStop) loadPlayableQueue(index); else restartEntry(index);
+  if (item.entry === held.entry) { startPending = true; hostSeek = 4; }
+  held = null;
+  if (seconds > 0) {
+    pendingSeek = { id: item.track.id, entry: item.entry, seconds, polls: 0, resume: true, opening };
+    if (opening) watchOpening();
+  }
+  // Now, not at the next poll: if this one fails before then, it's held where it was to open.
+  player.currentIndex = index; player.position = seconds; player.duration = item.track.duration ?? 0;
+}
+// Starts and seeks (NativePlayer.drainEvents) that followPlay and restoreSeek haven't counted yet.
+let carried = { starts: 0, seeks: 0 };
+function takeEvents() {
+  const events = native!.drainEvents();
+  if (!events.shutdown) return events;
+  const message = 'The libmpv core shut down. Restart the audio engine.';
+  failEngine(message);
+  throw new Error(message);
+}
+// What mpv still had to say of songs that are stopped, or about to be played again.
+function dropEvents() { native!.expect(null); while (takeEvents().more); carried = { starts: 0, seeks: 0 }; }
+// What happened since the last look. Each poll, and before a command that moves or changes the
+// output, so a song that had just failed is played again or held first and the command acts on that.
+function followEvents() {
+  if (!native) return;
+  const events = takeEvents();
+  if (heldIndex() < 0) held = null;
+  // The first to fail. Not one from a queue replaced since: that entry is gone.
+  const outputFailed = events.outputFailed.find(({ entry }) => entry === null || entryIndex(entry) !== null);
+  if (!outputFailed && events.error === OUTPUT_FAILED) events.error = null;
+  if (events.error && !held) player.error = events.error;
+  carried.starts += events.starts; carried.seeks += events.seeks;
+  if (outputFailed && !held) {
+    const before = { index: player.currentIndex, position: player.position };
+    if (recoverOutput(outputFailed, before)) {
+      // Those start-files were songs that failed on the old output, not new plays.
+      carried.starts = 0; player.error = notice?.text ?? null;
+    } else holdSong(outputFailed, before);
+  }
+  // Songs mpv tried on the way to being stopped.
+  if (held) carried = { starts: 0, seeks: 0 };
+}
 let deviceTicks = 0;
 let sampledAt = performance.now();
 let cpu = process.cpuUsage();
@@ -441,11 +542,16 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
   // Commands that load something else, or move within the song: each cancels a resume in progress
   // and the start option, and a refused seek, skip, or jump puts them back.
   const moving = ['queue', 'queue-jump', 'clear-session', 'stop', 'seek', 'next', 'previous'].includes(action.type);
-  const dropped = moving ? pendingSeek : null;
-  const droppedStart = moving ? startFor : null;
+  let dropped: typeof pendingSeek = null, droppedStart: typeof startFor = null;
   try {
     if (!native) throw new Error(player.error ?? 'Audio engine unavailable.');
+    const before = notice;
+    if (moving || action.type === 'play' || action.type === 'device') followEvents();
+    // News from just now (playing through the system default) hasn't been seen yet.
+    const news = notice !== before && action.type !== 'device' ? notice : null;
+    if (moving) { dropped = pendingSeek; droppedStart = startFor; }
     player.error = null; notice = null;
+    if (news) showNotice(news.text, news.polls);
     // A resume waiting on its position: a new queue sets its own pause state, stop and clear stay
     // stopped, and a seek, skip, or jump plays from where it goes. Whatever loads next opens at its
     // start: the start option goes back to none, whichever set it (a resume, or a song played again).
@@ -459,7 +565,7 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
         followPrefetch(action.tracks);
         native.command('stop');
         native.command('playlist-clear');
-        resetTrack();
+        dropEvents(); resetTrack();
         const seconds = action.startPosition ?? 0;
         // A station is live: no position to go back to. (Shuffling keeps the chosen song at `start`.)
         const restore = Number.isFinite(seconds) && seconds > 0 && action.tracks[start].track.source !== 'station';
@@ -485,15 +591,16 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
         // unless it loads paused, as the browser's player says too. Left to the next poll, the windows
         // would show nothing playing in between, and the room would flash to its plain colours.
         player.currentIndex = start;
+        player.position = restore ? seconds : 0; player.duration = playableQueue[start].track.duration ?? 0;
         player.audio = { ...player.audio, buffering: !action.paused };
         break;
       }
       case 'queue-add': case 'queue-move': case 'queue-remove': case 'queue-clear':
         if (action.type === 'queue-add') followPrefetch([...playableQueue, ...action.tracks]);
-        try { editQueue(native, playableQueue, !reloadPlaylistAfterStop, action.type === 'queue-add' ? { ...action, tracks: action.tracks.map(toEntry) } : action); }
+        try { editQueue(editor, playableQueue, !reloadPlaylistAfterStop, action.type === 'queue-add' ? { ...action, tracks: action.tracks.map(toEntry) } : action); }
         finally {
           publishQueue(); relaxPrefetch();
-          player.currentIndex = reloadPlaylistAfterStop ? -1 : native.number('playlist-pos') ?? -1;
+          player.currentIndex = currentIndex();
         }
         break;
       case 'queue-relocate':
@@ -508,7 +615,7 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
           }
         } finally {
           publishQueue();
-          player.currentIndex = reloadPlaylistAfterStop ? -1 : native.number('playlist-pos') ?? -1;
+          player.currentIndex = currentIndex();
         }
         break;
       case 'exclusive': applyExclusive(action.on); break;
@@ -518,12 +625,14 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
         playableQueue = [];
         reloadPlaylistAfterStop = false;
         clearPlayerSession(native, player);
+        dropEvents();
         publishQueue(); resetTrack(); relaxPrefetch();
         break;
       case 'play':
         if (!player.queue.length) throw new Error('Add music to the queue first.');
+        if (heldIndex() >= 0) { playHeld(heldIndex(), held!.seconds); break; }
         if (reloadPlaylistAfterStop) loadPlayableQueue();
-        if (native.property('idle-active') === 'yes') native.set('playlist-pos', '0');
+        if (native.property('idle-active') === 'yes') { native.expect(null); native.set('playlist-pos', '0'); }
         // Waiting on a restored position, play starts once the seek lands rather than from 0:00.
         if (pendingSeek) pendingSeek.resume = true;
         else native.set('pause', 'no');
@@ -532,15 +641,15 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
       case 'stop':
         if (native.supportsStopKeepPlaylist) native.command('stop', 'keep-playlist');
         else { native.command('stop'); reloadPlaylistAfterStop = true; }
-        resetTrack(); break;
+        dropEvents(); resetTrack(); break;
       case 'seek': {
-        const nativeIndex = native.number('playlist-pos') ?? -1;
-        if (nativeIndex !== action.queueIndex || player.queue[action.queueIndex]?.id !== action.trackId
+        if (currentIndex() !== action.queueIndex || player.queue[action.queueIndex]?.id !== action.trackId
           || (action.entryId !== undefined && playableQueue[action.queueIndex]?.entry !== action.entryId)) {
           throw new Error('The track changed before the seek completed. Try again.');
         }
         // A station is live: there is no position to seek to, so the seek does nothing.
         if (isStationAt(action.queueIndex)) { if (dropped?.resume) native.set('pause', 'no'); break; }
+        if (held) { held.seconds = player.position = action.seconds; break; }
         try { native.command('seek', String(action.seconds), 'absolute+exact'); }
         catch (error) {
           // mpv refuses to seek in a song it hasn't opened yet, as on a slow server. The seek waits
@@ -565,23 +674,33 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
         player.devices = native.devices();
         if (!listedDevice(action.id, player.devices)) throw new Error('That output device is not connected. Choose another in Settings.');
         native.set('audio-device', action.id);
-        chosenDevice = action.id; fallback = null; retryOnDefault = false; break;
+        chosenDevice = action.id; fallback = null; retryOnDefault = false; retriedEntry = undefined;
+        if (held) held.failed = false;
+        if (heldIndex() >= 0 && native.property('pause') === 'no') playHeld(heldIndex(), held!.seconds);
+        break;
       // Another song drops mpv's buffered audio with the old file, so unpausing at once is safe.
-      case 'next': native.command('playlist-next', 'weak'); if (dropped?.resume) native.set('pause', 'no'); break;
+      case 'next':
+        if (held) { playHeld(following(heldIndex(), playableQueue.length, player.repeat, 'skip')); break; }
+        step('playlist-next'); if (dropped?.resume) native.set('pause', 'no'); break;
       case 'previous': {
         // Past RESTART_AFTER, or on the first song with nothing before it, the song starts again (a
         // seek, not a new play). Every desktop Previous comes here: the deck, media keys, the tray,
         // and the system's media controls. A station has no start: it moves back.
+        if (held) {
+          const at = heldIndex(), back = preceding(at, playableQueue.length, player.repeat);
+          playHeld(held.seconds > RESTART_AFTER || back < 0 ? at : back); break;
+        }
         const index = native.number('playlist-pos') ?? -1;
         const restart = index >= 0 && !isStationAt(index)
           && ((native.number('time-pos') ?? 0) > RESTART_AFTER || preceding(index, playableQueue.length, player.repeat) < 0);
-        if (restart) { native.command('seek', '0', 'absolute+exact'); hostSeek = 4; } else native.command('playlist-prev', 'weak');
+        if (restart) { native.command('seek', '0', 'absolute+exact'); hostSeek = 4; } else step('playlist-prev');
         if (dropped?.resume) native.set('pause', 'no');
         break;
       }
       case 'queue-jump': {
         // By entry, not song id: in [A, B, A] the second A is a different entry from the first.
         if (playableQueue[action.index]?.entry !== action.entryId) throw new Error('The queue changed before that song could play. Try again.');
+        if (held) { if (held.entry === action.entryId) newPlay(); playHeld(action.index); break; }
         if (reloadPlaylistAfterStop) loadPlayableQueue();
         // The entry playing starts over, a new play. (Newer mpv ignores playlist-pos set to its
         // current value; older mpv reloads the file.)
@@ -590,7 +709,7 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
           if (!isStationAt(action.index)) { native.command('seek', '0', 'absolute+exact'); hostSeek = 4; newPlay(); }
           native.set('pause', 'no'); break;
         }
-        native.set('playlist-pos', String(action.index)); native.set('pause', 'no'); break;
+        native.set('playlist-pos', String(action.index)); native.expect(action.index); native.set('pause', 'no'); break;
       }
       case 'repeat': applyRepeat(action.mode); break;
       case 'shuffle':
@@ -598,15 +717,17 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
         // the order from before isn't kept, since edits made while shuffled (adds, moves, removes)
         // would leave no clear order to go back to. The same holds in the browser and on Android.
         if (action.on && !player.shuffle) {
-          try { shuffleQueue(native, playableQueue, !reloadPlaylistAfterStop); }
+          try { shuffleQueue(editor, playableQueue, !reloadPlaylistAfterStop); }
           finally {
             publishQueue();
-            player.currentIndex = reloadPlaylistAfterStop ? -1 : native.number('playlist-pos') ?? -1;
+            player.currentIndex = currentIndex();
           }
         }
         player.shuffle = action.on; break;
       case 'restart': throw new Error('Restart must be handled by the desktop process.');
     }
+    // Still nothing to play it through, so the message stays (volume, a queue edit).
+    if (held?.failed && !player.error) player.error = OUTPUT_FAILED;
     port.postMessage({ type: 'reply', id, error: null });
   } catch (error) {
     // A refused seek, skip, or jump changed nothing, so the saved position still applies, and so
@@ -628,13 +749,8 @@ port.on('message', ({ data: { id, action } }: { data: HostRequest }) => {
 timer = setInterval(() => {
   if (!native) return;
   try {
-    const events = native.drainEvents();
-    if (events.shutdown) { failEngine('The libmpv core shut down. Restart the audio engine.'); return; }
-    if (events.error) player.error = events.error;
-    if (events.outputFailed && recoverOutput(events.outputFailed, { index: player.currentIndex, position: player.position })) {
-      // Those start-files were songs that failed on the old output, not new plays.
-      events.starts = 0; player.error = notice?.text ?? null;
-    }
+    followEvents();
+    const events = carried; carried = { starts: 0, seeks: 0 };
     // The start option's entry has started, or mpv has left it (see startFor).
     followStart();
     // Opening at the saved position, or found it opened at 0:00 and now seeking (restoreSeek).
@@ -650,10 +766,10 @@ timer = setInterval(() => {
     player = {
       ...player,
       playing,
-      position: resuming ?? waiting ?? native.number('time-pos') ?? 0,
-      duration: native.number('duration') ?? 0,
+      position: held?.seconds ?? resuming ?? waiting ?? native.number('time-pos') ?? 0,
+      duration: native.number('duration') ?? (held ? playableQueue[heldIndex()].track.duration : null) ?? 0,
       volume: native.number('volume') ?? 100,
-      currentIndex: native.number('playlist-pos') ?? -1,
+      currentIndex: currentIndex(),
       // Playing but not heard yet, so the deck shows it starting: mpv's core-idle stays yes while
       // the stream opens and fills and the output opens, after a seek, and while it waits on the
       // network (paused-for-cache). Paused, nothing is on its way.
@@ -673,7 +789,7 @@ timer = setInterval(() => {
     if (++deviceTicks % 20 === 0) { player.devices = native.devices(); followDevices(); capLog(); }
     publish();
   } catch {
-    failEngine('Audio engine polling failed. Restart the audio engine.');
+    if (!exiting) failEngine('Audio engine polling failed. Restart the audio engine.');
   }
 }, 250);
 process.on('SIGTERM', () => exit(exiting ? 1 : 0));

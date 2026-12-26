@@ -1,4 +1,4 @@
-import { Effect, Either, Schema } from 'effect';
+import { Effect, Either, Option, Schema } from 'effect';
 import type {
   Album, AlbumDetail, AlbumListType, Artist, ArtistDetail, Connection, ConnectOutcome, Genre, LibraryApi, LibraryItems, Lyrics, LyricsQuery,
   Playlist, PlaylistDetail, RandomSongOptions, Result, SavedQueue, StarTarget, Track, TrackPage, TrackSort,
@@ -41,6 +41,9 @@ const SongSchema = Schema.Struct({
   userRating: RatingSchema,
   // OpenSubsonic: the record's artist as its credit reads, on each song.
   displayAlbumArtist: Schema.optional(Schema.String),
+  // OpenSubsonic: everyone else credited, by role. Read loosely (contributed()): a credit that
+  // can't be read never fails the response.
+  contributors: Schema.optional(Schema.Unknown),
   path: Schema.optional(PathSchema),
   // The file's size in bytes, when the server reports it.
   size: Schema.optional(CountSchema),
@@ -115,7 +118,7 @@ const NativeSongSchema = Schema.Struct({
   trackNumber: Schema.optional(KnownCountSchema), discNumber: Schema.optional(KnownCountSchema), year: Schema.optional(KnownCountSchema),
   genre: Schema.optional(Schema.String), starred: Schema.optional(Schema.Boolean), starredAt: Schema.optional(Schema.String),
   playCount: Schema.optional(CountSchema), playDate: Schema.optional(Schema.NullOr(Schema.String)),
-  participants: Schema.optional(Schema.Struct({ artist: ArtistRefsSchema })),
+  participants: Schema.optional(Schema.Struct({ artist: ArtistRefsSchema, composer: Schema.optional(Schema.Unknown), lyricist: Schema.optional(Schema.Unknown) })),
   rating: Schema.optional(Schema.NullOr(Schema.Number)),
   path: Schema.optional(PathSchema),
   size: Schema.optional(CountSchema),
@@ -143,6 +146,10 @@ const fromNative = (song: NativeSong): Song => ({
     : !song.albumId ? undefined : song.discNumber ? nativeHash(`dc-${song.albumId}:${song.discNumber}`, song.imageHash) : `al-${song.albumId}`,
   track: song.trackNumber, discNumber: song.discNumber, year: song.year, genre: song.genre,
   starred: song.starred ? song.starredAt ?? 'starred' : undefined, artists: song.participants?.artist,
+  contributors: (['composer', 'lyricist'] as const).flatMap(role => {
+    const people = song.participants?.[role];
+    return Array.isArray(people) ? people.map((artist: unknown) => ({ role, artist })) : [];
+  }),
   userRating: song.rating ?? undefined,
   playCount: song.playCount,
   path: song.path,
@@ -317,6 +324,23 @@ const artistRefs = (refs: readonly { id: string; name: string }[] | undefined) =
   const named = (refs ?? []).filter(ref => ref.id && ref.name.trim()).map(ref => ({ id: ref.id, name: ref.name.trim() }));
   return named.length > 1 ? { artists: named } : {};
 };
+// The people credited in one role, each once, from OpenSubsonic's contributors.
+const ContributorSchema = Schema.Struct({ role: Schema.String, artist: Schema.Struct({ id: ReferenceSchema, name: Schema.String.pipe(Schema.maxLength(4096)) }) });
+const readContributor = Schema.decodeUnknownOption(ContributorSchema);
+function contributed(contributors: unknown, role: 'composer' | 'lyricist') {
+  const people = new Map<string, { id: string; name: string }>();
+  for (const item of Array.isArray(contributors) ? contributors.slice(0, 200) : []) {
+    const read = readContributor(item);
+    if (Option.isNone(read) || read.value.role !== role) continue;
+    const { id, name } = read.value.artist;
+    if (id && name.trim() && people.size < 50) people.set(id, { id, name: name.trim() });
+  }
+  return [...people.values()];
+}
+const madeBy = (song: Song) => {
+  const composers = contributed(song.contributors, 'composer'), lyricists = contributed(song.contributors, 'lyricist');
+  return { ...(composers.length ? { composers } : {}), ...(lyricists.length ? { lyricists } : {}) };
+};
 // A whole number from 1 to 5, or nothing.
 const rated = (rating: number | undefined) => rating !== undefined && Number.isInteger(rating) && rating >= 1 && rating <= 5 ? { userRating: rating } : {};
 const playedCount = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value > 0 ? { playCount: value } : {};
@@ -339,7 +363,7 @@ function toTrack(song: Song, album?: { name: string; artist?: string }): Track {
     sourceSampleRate: song.samplingRate ?? null, sourceBitDepth: song.bitDepth ?? null,
     albumId: song.albumId || null, artistId: song.artistId || null, coverArt: song.coverArt || null,
     trackNumber: song.track ?? null, discNumber: song.discNumber ?? null, year: song.year ?? null,
-    genre: song.genre || null, starred: Boolean(song.starred), ...artistRefs(song.artists),
+    genre: song.genre || null, starred: Boolean(song.starred), ...artistRefs(song.artists), ...madeBy(song),
     ...rated(song.userRating), ...playedCount(song.playCount),
     ...(song.path?.trim() ? { path: song.path } : {}),
     ...(song.size ? { size: song.size } : {}),
@@ -635,7 +659,8 @@ export class SubsonicClient {
     }));
   }
   // Navidrome lists only the records an artist is the record's artist of (getArtist; unless its
-  // Subsonic.ArtistParticipations is on), so a singer heard only on soundtracks has none. search3
+  // Subsonic.ArtistParticipations is on), so a singer heard only on soundtracks has none,
+  // and neither has a composer or lyricist. search3
   // finds songs by the artist's name; those whose credits name this artist are kept, by id, so
   // another artist of the same name isn't. Up to 2,000 songs, in the order the server gives them.
   // Their records are put together from the songs, which is all the cards show.
@@ -650,7 +675,8 @@ export class SubsonicClient {
         songs.push(...next);
         if (next.length < 500) break;
       }
-      const credited = songs.filter(song => song.artistId === artistId || song.artists?.some(artist => artist.id === artistId));
+      const credited = songs.filter(song => song.artistId === artistId || song.artists?.some(artist => artist.id === artistId)
+        || (['composer', 'lyricist'] as const).some(role => contributed(song.contributors, role).some(person => person.id === artistId)));
       const albums = new Map<string, Album>();
       for (const song of credited) {
         if (!song.albumId || albums.has(song.albumId)) continue;
