@@ -20,6 +20,7 @@ onLibraryReset(() => { without.clear(); blank.clear(); seenPhotos.clear(); });
 export const hasNoPicture = (name: string) => without.has(name);
 export const wantsNoPicture = (name: string) => blank.has(name);
 export const noPicture = (name: string) => { without.add(name); seenPhotos.delete(name); };
+export const blankPicture = (name: string) => { noPicture(name); blank.add(name); };
 export function pictureUrl(name: string, width?: number): string | null {
   if (window.squigglyAndroid || window.squigglyDirect) return null;
   // A picture changed while the app runs gets a new address, or the page would keep the old one.
@@ -112,7 +113,7 @@ function usePhoto(name: string | null, version = 0): Seen | null | undefined {
       if (name) seenPhotos.set(name, photo);
       if (live) setFound({ name, version, photo });
     }, error => {
-      if (name) { noPicture(name); if (error instanceof Blank) blank.add(name); }
+      if (name) (error instanceof Blank ? blankPicture : noPicture)(name);
       if (live) setFound({ name, version, photo: null });
     });
     return () => { live = false; };

@@ -48,13 +48,13 @@ export async function setArtistPicture(dir: string, name: string, from: string, 
   // Read before anything is moved: the chosen file may be the one being replaced.
   const old = await artistPictureFiles(dir, name);
   if (old.includes(from)) return;
-  // Windows refuses these characters, a trailing dot or space, and its device names ("Con"). A
+  // Windows refuses these characters, a trailing dot or space, and its device names ("Con", "Aux.1"). A
   // leading dot (".38 Special") would hide the file. Keep the full alphanumeric key
   // intact so artistPictureFiles can always find the saved file again.
   const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '');
   const trimmed = cleaned.slice(0, 120).replace(/[. ]+$/, '');
   const safe = artistKey(trimmed) === key ? trimmed : artistKey(cleaned) === key && cleaned.length <= 240 ? cleaned : key.slice(0, 240);
-  const reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(safe);
+  const reserved = /^(con|prn|aux|nul|(com|lpt)[\d¹²³])(\.|$)/i.test(safe);
   if (artistKey(safe) !== key) throw new Error('This artist name is too long to save a picture under.');
   const dest = join(dir, (reserved ? '_' : '') + safe + extension);
   const staged = join(dir, `.tmp-${randomUUID()}${extension}`);

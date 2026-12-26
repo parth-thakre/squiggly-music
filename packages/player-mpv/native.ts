@@ -130,6 +130,12 @@ export class NativePlayer {
   command(...args: string[]) {
     if (this.commandNative(this.handle, [...args, null]) < 0) throw new Error(`Audio engine rejected ${args[0]}.`);
   }
+  // The entry just told to play, by mpv's playlist entry id, until it starts. A song mpv was still
+  // trying may fail after that; it says nothing of this one. (None before client API 1.108.)
+  private awaiting: number | null = null;
+  expect(index: number | null) {
+    this.awaiting = index === null || !this.supportsStopKeepPlaylist ? null : this.number(`playlist/${index}/id`);
+  }
   // starts: entries mpv began loading (start-file). seeks: seeks mpv carried out, the host's own
   // and loop-file's, which goes back to the start of a repeating song by seeking. outputFailed:
   // the entries that ended because the audio output wouldn't open, by mpv's playlist entry id
@@ -145,10 +151,14 @@ export class NativePlayer {
       const event = koffi.decode(pointer, MpvEvent) as { event_id: number; data: unknown };
       if (event.event_id === 0) break;
       if (event.event_id === 1) return { error, shutdown: true, starts, seeks, outputFailed };
-      if (event.event_id === 6) starts++;
+      if (event.event_id === 6) {
+        starts++;
+        if (this.awaiting !== null && Number(koffi.decode(event.data, 'int64_t')) === this.awaiting) this.awaiting = null;
+      }
       if (event.event_id === 20) seeks++;
       if (event.event_id === 7 && event.data) {
         const end = koffi.decode(event.data, this.supportsStopKeepPlaylist ? EndFileEntry : EndFile) as { reason: number; error: number; playlist_entry_id?: number | bigint };
+        if (this.awaiting !== null && Number(end.playlist_entry_id) !== this.awaiting) continue;
         if (end.reason === 4) error = playbackError(end.error);
         if (end.reason === 4 && end.error === AO_INIT_FAILED) {
           outputFailed.push({ entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) });

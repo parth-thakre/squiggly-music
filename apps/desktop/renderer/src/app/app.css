@@ -396,7 +396,7 @@ img.head-cover.portrait { object-fit: cover; border-radius: 50%; filter: none; b
 @media (min-width: 761px) {
   /* Three across, on the page's left edge and filling its width, like the lists under it. */
   .names { columns: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; }
-  .names li { min-height: 44px; border-bottom: 1px solid var(--line); }
+  .names li { min-height: 44px; }
   .names li.playable > .play-over.small { margin-left: auto; margin-right: 8px; }
   .names li > button:not(.play-over) { flex: 1; min-height: 44px; text-align: left; }
   .names li > button:not(.play-over):focus-visible { outline: none; }
