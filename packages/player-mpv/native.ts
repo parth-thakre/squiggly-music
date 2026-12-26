@@ -1,3 +1,4 @@
+import { playbackError } from '../core/playbackErrors';
 import koffi from 'koffi';
 import type { AudioDevice, AudioPath } from '../core/contracts';
 import { libmpvCandidates, libmpvMissing } from './libraries';
@@ -148,7 +149,7 @@ export class NativePlayer {
       if (event.event_id === 20) seeks++;
       if (event.event_id === 7 && event.data) {
         const end = koffi.decode(event.data, this.supportsStopKeepPlaylist ? EndFileEntry : EndFile) as { reason: number; error: number; playlist_entry_id?: number | bigint };
-        if (end.reason === 4) error = `Playback failed in libmpv (code ${end.error}). Check the file, server connection, and output device.`;
+        if (end.reason === 4) error = playbackError(end.error);
         if (end.reason === 4 && end.error === AO_INIT_FAILED && !outputFailed) {
           outputFailed = { entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) };
         }

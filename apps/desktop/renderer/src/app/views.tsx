@@ -1260,7 +1260,6 @@ export function SettingsView() {
   const settings = useSettings();
   const error = useSettingsError();
   const mode = usePlayer(s => s.mode);
-  const devices = usePlayer(s => s.devices);
   const row = (key: Exclude<keyof typeof settings, 'outputDevice' | 'checkForUpdates' | 'keptLimitMb' | 'diagnostics' | 'playCountsAt' | 'streamQuality'>, title: string, detail?: string) => <label className="setting">
     <input type="checkbox" checked={settings[key]} onChange={event => void updateSettings({ [key]: event.target.checked })} />
     <span><strong>{title}</strong>{detail && <span>{detail}</span>}</span>
@@ -1286,13 +1285,7 @@ export function SettingsView() {
       {keptSupported && <KeptSettings />}
       {mode === 'desktop' && <>
         <h2>Sound</h2>
-        <label className="setting choice">
-          <span><strong>Output</strong></span>
-          <select value={settings.outputDevice} onChange={event => void updateSettings({ outputDevice: event.target.value })}>
-            {!devices.some(d => d.name === settings.outputDevice) && <option value={settings.outputDevice}>{settings.outputDevice === 'auto' ? 'System default' : `${outputDescription(settings.outputDevice) ?? settings.outputDevice} (disconnected)`}</option>}
-            {devices.map(d => <option key={d.name} value={d.name}>{d.name === 'auto' ? 'System default' : d.description}</option>)}
-          </select>
-        </label>
+        <OutputSetting />
         <label className="setting choice">
           <span><strong>Streaming quality</strong><span>Applies from the next song.</span></span>
           <select value={settings.streamQuality} onChange={event => void updateSettings({ streamQuality: event.target.value === 'original' ? 'original' : Number(event.target.value) as StreamQuality })}>
@@ -1350,6 +1343,40 @@ function UpdateSettings() {
       {!['checking', 'downloading', 'ready'].includes(update.status) && <button type="button" className="text-button" onClick={() => void bridge.check()}>Check now</button>}
     </div>
   </>;
+}
+
+// Which device plays. The player's note about a failed output (PlayerNotice in App.tsx) opens
+// Settings here with the choice focused.
+let focusOutput = false;
+const outputFocus = new Set<() => void>();
+export function showOutputSetting() {
+  focusOutput = true;
+  nav.go({ view: 'settings' });
+  // Already on Settings: the choice is there to take focus now.
+  outputFocus.forEach(take => take());
+}
+function OutputSetting() {
+  const settings = useSettings();
+  const devices = usePlayer(s => s.devices);
+  const select = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    const take = () => {
+      if (!focusOutput || !select.current) return;
+      focusOutput = false;
+      select.current.scrollIntoView({ block: 'center' });
+      select.current.focus({ preventScroll: true });
+    };
+    take();
+    outputFocus.add(take);
+    return () => { outputFocus.delete(take); };
+  }, []);
+  return <label className="setting choice">
+    <span><strong>Output</strong></span>
+    <select ref={select} value={settings.outputDevice} onChange={event => void updateSettings({ outputDevice: event.target.value })}>
+      {!devices.some(d => d.name === settings.outputDevice) && <option value={settings.outputDevice}>{settings.outputDevice === 'auto' ? 'System default' : `${outputDescription(settings.outputDevice) ?? settings.outputDevice} (disconnected)`}</option>}
+      {devices.map(d => <option key={d.name} value={d.name}>{d.name === 'auto' ? 'System default' : d.description}</option>)}
+    </select>
+  </label>;
 }
 
 // Desktop betas with remote diagnostics built in (apps/desktop/main/remoteDiagnostics.ts). Off,

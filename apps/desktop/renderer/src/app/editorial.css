@@ -155,19 +155,8 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
     .deck-people { grid-template-columns: calc(clamp(74px, 7.4dvh, 98px) * var(--text)) minmax(0, 1fr); gap: 11px 0; margin-top: 20px; font-size: calc(clamp(16px, 1.55dvh, 21px) * var(--text)); }
     .deck-room .deck-lyrics ol { font-size: calc(clamp(18px, 1.8dvh, 25px) * var(--display-size)); }
   }
-  /* The spare room holds synced lyrics when they fit; without lyrics, keep the controls close to
-     the song info rather than leaving a giant gap on tall screens. */
+  /* The spare room keeps the controls at the foot, and holds the lyrics when there are any. */
   .deck-room { position: relative; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-  .deck-room:not(:has(.deck-lyrics:not(.no-room))) { flex: 0 1 64px; }
-  .deck-room:has(.deck-next) { flex: 0 0 auto; min-height: 28px; margin-top: 14px; }
-  .deck-next {
-    display: flex; gap: 5px; align-items: baseline; margin-top: auto; padding: 10px 0 2px;
-    border-top: 1px solid var(--line);
-    white-space: nowrap; font-size: var(--t-small); font-weight: 500;
-  }
-  .deck-next span:first-child { flex: none; margin-right: 4px; color: var(--soft); font-size: var(--t-tiny); font-weight: 400; }
-  .deck-next span { overflow: hidden; text-overflow: ellipsis; }
-  .deck-next-artist { max-width: 40%; color: var(--soft); }
   .deck .squiggle, .deck .transport, .deck .deck-actions { flex: none; }
 
   /* Seek bar: organic full-width wave with elapsed & total times cleanly underneath. */
@@ -188,13 +177,10 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
   .deck .transport .mode { border-radius: 3px; }
   .deck .transport .mode:hover { background: var(--wash); }
 
-  /* Lyrics, Queue, favourite and more controls. Scope button sizes to direct bar buttons so
-     menu items inside .deck-options (Mini player) keep their full row width. */
+  /* Lyrics, Queue, mini player, volume, favourite and more controls */
   .deck .deck-actions { display: flex; align-items: center; gap: 2px; margin: 14px 0 0 -8px; padding-top: 0; border-top: 0; }
-  .deck .deck-actions > .icon-button, .deck .deck-set > .icon-button { width: 36px; height: 36px; border-radius: 3px; color: var(--ink); }
-  .deck .deck-actions > .icon-button.labelled { width: auto; gap: 4px; padding: 0 clamp(4px, var(--deck-w) * .1 - 21px, 10px); }
-  .deck .deck-actions > .labelled svg { width: 18px; height: 18px; }
-  .deck .deck-actions > .icon-button:hover, .deck .deck-set > .icon-button:hover { background: var(--wash); }
+  .deck .deck-actions .icon-button { width: 36px; height: 36px; border-radius: 3px; color: var(--ink); }
+  .deck .deck-actions .icon-button:hover { background: var(--wash); }
   .deck-set { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; margin-right: -8px; }
   .deck-set .deck-rating { margin: 0; }
   .deck-set .favorite { margin-left: 0; }
@@ -202,16 +188,13 @@ p.facts strong, p.facts b, p.facts .link { color: var(--ink); font-weight: 600; 
 
   .deck-foot { flex: none; }
   .deck-foot .up-next { margin: 12px 0 0; }
-  .deck-output { display: grid; gap: 6px; margin-top: 12px; }
-  .deck-output .volume { min-height: 28px; margin: 0; }
-  .deck-output .volume input { height: 24px; background-size: 100% 2px; background-repeat: no-repeat; background-position: center; }
 
   .deck .signal {
     display: flex; min-width: 0; gap: 7px; margin: 0; padding: 0; border: 0;
     font-size: var(--t-tiny); line-height: 18px; color: var(--soft);
   }
   .deck .signal p { margin: 0; min-width: 0; }
-  .signal-path { height: 36px; flex: none; stroke: var(--ink); stroke-width: 1.5; }
+  .signal-path { flex: none; stroke: var(--ink); stroke-width: 1.5; }
   .signal-path .signal-out-dot { fill: var(--ink); }
   .signal-file, .signal-out { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signal-file { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }

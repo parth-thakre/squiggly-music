@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { isStation } from '../../../../../packages/core/stations';
 import type { LyricLine, LyricWord, Lyrics as LyricsData, Track } from '../../../../../packages/core/contracts';
 import { timeWords } from '../../../../../packages/lyrics/words';
@@ -7,7 +7,7 @@ import { current, getPlayer, livePosition, player, usePlayer } from './player';
 import { nav, useRoute } from './route';
 import { updateSettings, useSettings } from './settings';
 import { reducedMotion } from './theme';
-import { splitTitle } from './ui';
+import { splitTitle, useWide } from './ui';
 
 // Lines and words light a moment early, so the change lands as the singing starts rather than just after.
 const LEAD = .1;
@@ -195,15 +195,16 @@ const Line = memo(function Line({ index, line, synced, state, onSeek }: {
 });
 
 // The deck's lyrics: in the room the deck has spare over its controls, the synced lines around the
-// one being sung, that line in ink and centred. Clicking opens the lyric sheet. Show the fallback while
+// one being sung, that line in ink and centred. Clicking opens the lyric sheet. Nothing shows while
 // the sheet is open, for a station, for lyrics that aren't timed, or without room for three lines.
 // `spare` is that room's height.
-type DeckSpace = { spare: number; children: ReactNode };
-export function DeckLyrics({ spare, children }: DeckSpace) {
+export function DeckLyrics({ spare }: { spare: number }) {
   const track = usePlayer(current);
   const route = useRoute();
-  if (!track || isStation(track) || route.view === 'lyrics') return children;
-  return <DeckLines key={track.id} track={track} spare={spare}>{children}</DeckLines>;
+  // A phone's deck has no room for them (app.css), so they aren't looked up or followed there.
+  const wide = useWide();
+  if (!wide || !track || isStation(track) || route.view === 'lyrics') return null;
+  return <DeckLines key={track.id} track={track} spare={spare} />;
 }
 // The synced line being sung, looked at again when the next one is due to start rather than every
 // frame: a song plays for minutes and its lines change every few seconds. While playing it also
@@ -353,7 +354,7 @@ function sungWords(line: LyricLine | undefined, sung: boolean) {
 }
 
 const ROOM_LINES = 3, GAP = 18;
-function DeckLines({ track, spare, children }: DeckSpace & { track: Track }) {
+function DeckLines({ track, spare }: { track: Track; spare: number }) {
   const { lyrics } = useLyrics(track);
   const playing = usePlayer(s => s.playing);
   const pausedAt = usePlayer(s => s.playing ? -1 : s.position);
@@ -388,14 +389,11 @@ function DeckLines({ track, spare, children }: DeckSpace & { track: Track }) {
     return () => observer.disconnect();
   }, [active, synced, spare, room]);
 
-  if (!synced) return children;
-  return <>
-    {!room && children}
-    <button ref={box} type="button" className={`deck-lyrics${room ? "" : " no-room"}`} aria-label="Open the lyrics" onClick={() => nav.go({ view: 'lyrics' })}>
-      <ol ref={list} aria-hidden="true">
-        {synced.map((line, i) => <li key={i} className={i === active ? 'current' : undefined}>{line.text || '\u00a0'}</li>)}
-      </ol>
-    </button>
-  </>;
+  if (!synced) return null;
+  return <button ref={box} type="button" className={`deck-lyrics${room ? "" : " no-room"}`} aria-label="Open the lyrics" onClick={() => nav.go({ view: 'lyrics' })}>
+    <ol ref={list} aria-hidden="true">
+      {synced.map((line, i) => <li key={i} className={i === active ? 'current' : undefined}>{line.text || '\u00a0'}</li>)}
+    </ol>
+  </button>;
 }
 

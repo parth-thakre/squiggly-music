@@ -27,13 +27,15 @@ export function DeckPeople({ track, announced }: { track: Track; announced: stri
   const artists = track.artists?.length ? track.artists : [{ id: track.artistId ?? '', name: track.artist }];
   const { albumId, year } = track;
   const album = splitTitle(track.album).main;
+  // The comma stays with the name, so a wrapped one never leaves it to start the year's line.
+  const record = year ? `${album},` : album;
   return <dl className="deck-people">
     <Row label={artists.length > 1 ? 'Artists' : 'Artist'}><Names people={artists} /></Row>
     {!!track.composers?.length && !samePeople(artists, track.composers) && <Row label="Music"><Names people={track.composers} /></Row>}
     {!!track.lyricists?.length && !samePeople(artists, track.lyricists) && <Row label="Words"><Names people={track.lyricists} /></Row>}
     {album && <Row label="Record">
-      {albumId ? <button type="button" className="link" title={track.album} data-warm={`album:${albumId}`} onClick={() => nav.go({ view: 'album', id: albumId })}>{album}</button> : album}
-      {!!year && <>, <button type="button" className="link" title={`Records from ${year}`} onClick={() => nav.go({ view: 'records', year })}>{year}</button></>}
+      {albumId ? <button type="button" className="link" title={track.album} data-warm={`album:${albumId}`} onClick={() => nav.go({ view: 'album', id: albumId })}>{record}</button> : record}
+      {!!year && <> <button type="button" className="link" title={`Records from ${year}`} onClick={() => nav.go({ view: 'records', year })}>{year}</button></>}
     </Row>}
   </dl>;
 }
@@ -53,7 +55,7 @@ function Names({ people }: { people: readonly ArtistRef[] }) {
 }
 
 // The room between the song and the controls, for synced lyrics when there are any.
-export function DeckRoom({ upNext }: { upNext: Track | undefined }) {
+export function DeckRoom() {
   const box = useRef<HTMLDivElement>(null);
   const [spare, setSpare] = useState(0);
   useLayoutEffect(() => {
@@ -64,12 +66,5 @@ export function DeckRoom({ upNext }: { upNext: Track | undefined }) {
     observer.observe(view);
     return () => observer.disconnect();
   }, []);
-  return <div ref={box} className="deck-room">
-    <DeckLyrics spare={spare}>
-      {upNext && <button type="button" className="link deck-next" title={[upNext.title, upNext.artist].filter(Boolean).join(' — ')} onClick={() => nav.go({ view: 'queue' })}>
-        <span>Up next</span> <span>{splitTitle(upNext.title).main}</span>
-        {upNext.artist && <span className="deck-next-artist">— {upNext.artist}</span>}
-      </button>}
-    </DeckLyrics>
-  </div>;
+  return <div ref={box} className="deck-room"><DeckLyrics spare={spare} /></div>;
 }

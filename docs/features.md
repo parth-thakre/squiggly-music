@@ -36,7 +36,7 @@ Synced lyrics from your files fill in word by word on the lyrics page, in the de
 
 ## Desktop
 
-- The menu beside Search has Commands, Settings, Diagnostics, and Open files. Use the three dots beside the heart to rate the playing song or open the mini player.
+- The menu beside Search has Commands, Settings, Diagnostics, and Open files. The mini player opens from the button beside Queue. Use the three dots beside the heart to rate the playing song.
 - Run from the tray. Media keys and the system media controls work (MPRIS on Linux, the media flyout on Windows). Pressing play with nothing loaded picks up the queue saved on the server.
 - Find any action with Ctrl+K. Change its keys in `keybindings.json` and add colour themes as files in the config folder (`~/.config/squiggly`, `%APPDATA%\Squiggly` on Windows, or `~/Library/Application Support/Squiggly` on macOS). Saved changes apply at once.
 - Add your own commands, menu items, pages, and themes with extensions, which are folders of TypeScript in the config folder that reload when you save. Extensions can also put a line in the deck and the mini player, and a section on the Playlists page. See [extensions.md](extensions.md).
