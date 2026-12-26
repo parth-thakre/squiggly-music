@@ -97,6 +97,7 @@ Mutations return `{ ok: true, value }` or `{ ok: false, error }` and every failu
 ## Renderer conventions
 
 - No accent stripes: never a thick coloured line down one edge of a note, card, row, or quote (`border-left: 3px solid var(--accent)`, or the same drawn with a shadow or pseudo-element). Words and a plain panel say it's an error.
+- Space and headings separate things on a page, not lines: no rules under rows, dotted leaders, or lines above sections. Menus, the command palette, and the diagnostics table keep theirs.
 - **Playlist edits** go through `playlistEditor(id)` in `library.ts`, or `usePlaylist(id)` in components. There is one editor per playlist, shared by its page and every menu. It queues edits and sends them to the server one at a time, then reconciles the local list with the server's read-back. Don't call the playlist mutations in `library.*` directly from views. New playlists go through `createPlaylist()` in `menu.tsx`, which refreshes the playlist list and opens the new one.
 - **Menus and commands** register through `registry.ts`. Ids are namespaced by owner (`builtin:play`). Registering an id that is still live throws `RegistryCollision`; dispose the old registration first. Disposers are idempotent and never remove a newer registration with the same id. `registry.scope(owner)` gives an extension its own add functions and one `dispose()` for everything it added.
 - `tracksOf(target)` in `menu.tsx` returns a `Result`. Show its error; don't assume the tracks loaded.

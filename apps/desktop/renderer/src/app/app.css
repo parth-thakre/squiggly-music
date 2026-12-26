@@ -490,8 +490,6 @@ img.head-cover.portrait { object-fit: cover; border-radius: 50%; filter: none; b
    a selected row shows its star as a hovered one does, so the tint doesn't end in blank space. */
 .tracks li { border-radius: var(--radius); padding: 0 10px; margin: 0 -10px; }
 .tracks li.selected { background: var(--line); }
-/* A quiet rule under each row, within the list's edges (rows reach 10px past them for their tint). */
-@media (min-width: 761px) { .tracks li:not(.group-head) { background-image: linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent), color-mix(in srgb, var(--ink) 8%, transparent)); background-repeat: no-repeat; background-size: calc(100% - 20px) 1px; background-position: 10px 100%; } }
 .track-play:focus-visible { outline: none; }
 .tracks li:has(.track-play:focus-visible) { outline: 2px solid var(--ink); outline-offset: -1px; }
 .tracks li.selected .star { opacity: 1; }

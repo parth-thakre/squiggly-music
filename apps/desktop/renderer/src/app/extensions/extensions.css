@@ -1,6 +1,6 @@
 /* Settings › Extensions, extension pages, notices, deck slots, and Playlists sections. */
 .extension-list { list-style: none; margin: 14px 0 0; padding: 0; }
-.extension { padding: 6px 0 12px; border-bottom: 1px solid var(--line); }
+.extension { padding: 6px 0 12px; }
 .extension.off strong { color: var(--soft); }
 .extension-version, .extension-source { font-weight: 400; color: var(--soft); }
 .setting .extension-version { display: inline; margin: 0; }

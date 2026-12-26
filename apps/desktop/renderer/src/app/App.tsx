@@ -57,7 +57,8 @@ export function App() {
   const choosing = usePlayer(s => s.choosingServer);
   // The room takes the colour of the record that is playing, unless the theme fixes its colours.
   const palette = useRoomPalette(usePlayer(s => current(s)?.coverArt ?? null));
-  const { ink: barInk, ground: barGround } = useLitBar().palette ?? palette;
+  const lit = useLitBar();
+  const { ink: barInk, ground: barGround } = lit.palette ?? palette;
   // At the deck's size (see Deck).
   useNextCover(usePlayer(s => s.queue[following(s.index, s.queue.length, s.repeat, 'skip')]?.coverArt ?? null), 600);
   useCommandKeys();
@@ -86,7 +87,7 @@ export function App() {
     {shell && cover ? <CoverScreen palette={palette} /> : shell ? <>
       <Bar />
       <Deck />
-      <main className="page" ref={nav.attach} tabIndex={-1}><View /></main>
+      <main className={lit.palette ? 'page lit' : 'page'} style={lit.style} ref={nav.attach} tabIndex={-1}><View /></main>
     </> : access === 'checking' ? null : mode === 'web' && access === 'sign-in' ? <SignIn /> : <Connect />}
     <ContextMenu />
     <ExtensionNotices>{shell && !cover && <PlayerNotice />}</ExtensionNotices>
