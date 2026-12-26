@@ -1,0 +1,9 @@
+{
+  "name": "Squiggly",
+  "short_name": "Squiggly",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1d1a1c",
+  "theme_color": "#1d1a1c",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
