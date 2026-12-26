@@ -30,6 +30,9 @@ export interface Track {
   // When the server splits the credit ("A & B") into several artists, each with a page;
   // `artist` stays the display text. Absent for a single artist.
   artists?: ArtistRef[];
+  // Who composed it and who wrote its words, when its tags and the server say. Absent otherwise.
+  composers?: ArtistRef[];
+  lyricists?: ArtistRef[];
   // The record's artist as its credit reads (OpenSubsonic displayAlbumArtist), when the server
   // gives it. Absent otherwise.
   albumArtist?: string;
@@ -438,6 +441,8 @@ export interface ConfigApi {
   read(): Promise<ConfigFiles>;
   subscribe(listener: (files: ConfigFiles) => void): () => void;
   openDir(): Promise<Result>;
+  // Asks for a picture of the artist and keeps a copy in <config>/artists. False: nothing chosen.
+  chooseArtistPicture(name: string): Promise<Result<boolean>>;
 }
 // Extensions: folders in <config>/extensions, full trust (see docs/extensions.md, "Trust model").
 export interface ExtensionInfo {

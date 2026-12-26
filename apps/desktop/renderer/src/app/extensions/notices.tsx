@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 
 // Short messages from extensions (ctx.notify), stacked in a corner of the window. Info notes go
 // away after a few seconds; errors stay until dismissed. The app's own notes (drag and drop,
@@ -26,13 +26,15 @@ export function showNotice(from: string, message: string, level: Notice['level']
 }
 const useNotices = () => useSyncExternalStore(subscribe, () => notices);
 
-// Mount once per window: in the room, and in the mini player.
-export function ExtensionNotices() {
+// Mount once per window: in the room, and in the mini player. `children` go nearest the corner:
+// the player's own problem, in a wide window (PlayerNotice in App.tsx).
+export function ExtensionNotices({ children }: { children?: ReactNode }) {
   const list = useNotices();
   return <div className="extension-notices" aria-live="polite">
     {list.map(notice => <p key={notice.id} className={`extension-notice${notice.level === 'error' ? ' error' : ''}`} role={notice.level === 'error' ? 'alert' : undefined}>
       {notice.from && <><strong>{notice.from}</strong> </>}{notice.message}
       <button type="button" className="link" onClick={() => dismissNotice(notice.id)} aria-label={notice.from ? `Dismiss the message from ${notice.from}` : 'Dismiss'}>Dismiss</button>
     </p>)}
+    {children}
   </div>;
 }

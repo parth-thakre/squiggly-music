@@ -194,16 +194,17 @@ const Line = memo(function Line({ index, line, synced, state, onSeek }: {
   </li>;
 });
 
-// The deck's lyrics: in the room the deck has spare under its controls, the synced lines around the
+// The deck's lyrics: in the room the deck has spare over its controls, the synced lines around the
 // one being sung, that line in ink and centred. Clicking opens the lyric sheet. Nothing shows while
 // the sheet is open, for a station, for lyrics that aren't timed, or without room for three lines.
-export function DeckLyrics() {
+// `spare` is that room's height.
+export function DeckLyrics({ spare }: { spare: number }) {
   const track = usePlayer(current);
   const route = useRoute();
   // A phone's deck has no room for them (app.css), so they aren't looked up or followed there.
   const wide = useWide();
   if (!wide || !track || isStation(track) || route.view === 'lyrics') return null;
-  return <DeckLines key={track.id} track={track} />;
+  return <DeckLines key={track.id} track={track} spare={spare} />;
 }
 // The synced line being sung, looked at again when the next one is due to start rather than every
 // frame: a song plays for minutes and its lines change every few seconds. While playing it also
@@ -353,7 +354,7 @@ function sungWords(line: LyricLine | undefined, sung: boolean) {
 }
 
 const ROOM_LINES = 3, GAP = 18;
-function DeckLines({ track }: { track: Track }) {
+function DeckLines({ track, spare }: { track: Track; spare: number }) {
   const { lyrics } = useLyrics(track);
   const playing = usePlayer(s => s.playing);
   const pausedAt = usePlayer(s => s.playing ? -1 : s.position);
@@ -374,11 +375,9 @@ function DeckLines({ track }: { track: Track }) {
       const line = ol.children[Math.max(0, active)] as HTMLElement | undefined;
       const height = (ol.children[0] as HTMLElement | undefined)?.offsetHeight ?? Infinity;
       const need = GAP + height * ROOM_LINES;
-      // Include `.deck-lyrics:not(.no-room)`'s 10px bottom margin (app.css) with small hysteresis
-      // so hovering near the threshold never oscillates between showing and hiding on every frame.
-      const margin = parseFloat(getComputedStyle(view).marginBottom) || 0;
-      const available = view.clientHeight + margin;
-      setRoom(was => (was ? available >= need + 8 : available >= need + 12));
+      // Past `.deck-lyrics:not(.no-room)`'s 10px bottom margin (app.css), with small hysteresis so
+      // hovering near the threshold never oscillates between showing and hiding on every frame.
+      setRoom(was => spare >= need + (was ? 8 : 12));
       if (!line) return;
       const shift = Math.min(GAP, Math.round(view.clientHeight * .42 - line.offsetTop - line.offsetHeight / 2));
       ol.style.transform = `translateY(${shift}px)`;
@@ -388,7 +387,7 @@ function DeckLines({ track }: { track: Track }) {
     const observer = new ResizeObserver(place);
     observer.observe(view);
     return () => observer.disconnect();
-  }, [active, synced]);
+  }, [active, synced, spare, room]);
 
   if (!synced) return null;
   return <button ref={box} type="button" className={`deck-lyrics${room ? "" : " no-room"}`} aria-label="Open the lyrics" onClick={() => nav.go({ view: 'lyrics' })}>

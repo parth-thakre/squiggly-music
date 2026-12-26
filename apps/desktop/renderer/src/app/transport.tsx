@@ -36,7 +36,6 @@ export const paletteStyle = (palette: Palette) => {
     '--play': neutralAccent ? palette.ink : palette.accent,
     '--line': palette.line ?? alpha(palette.ink, .15),
     '--line-strong': alpha(palette.ink, .38),
-    '--leader': alpha(palette.ink, .25),
     '--wash': alpha(palette.ink, .07),
   } as CSSProperties;
 };

@@ -27,6 +27,9 @@ applies; there is nothing to restart.
   keybindings.json      Your keyboard shortcuts. They win over the app's and extensions' defaults.
   themes/<name>.json    Colour themes: { "name": "Night", "colors": { "ground": "#101418", ... } }.
                         Settings > Theme lists them, with any problems in a file.
+  artists/<name>.jpg    Your own pictures of artists, wide ones best, shown on their pages:
+                        "artists/A. R. Rahman.jpg". JPEG, PNG, WebP, or AVIF.
+                        One pixel wide: no picture, not even the server's.
   extensions/<name>/    Extensions: a folder with a package.json that has a "squiggly" field.
                         New ones stay off until turned on in Settings > Extensions.
                         Edit one and it reloads.

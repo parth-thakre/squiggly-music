@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react';
-import { nav } from './route';
 
 // The phone layout. The stylesheets repeat this query.
 export const isPhone = () => matchMedia('(max-width: 760px)').matches;
@@ -19,12 +18,10 @@ export const useCoverScreen = () => useSyncExternalStore(listener => {
   return () => cover?.removeEventListener('change', listener);
 }, () => !!cover?.matches);
 
-// After Play or Shuffle on a record, playlist, artist, or automatic playlist, you're taken to what
-// is playing: the phone opens its now-playing sheet, and the desktop shows the queue, with the
-// sleeve already beside it. Playing one song from a list leaves you where you are. The cover
-// screen always shows what's playing.
+// After Play or Shuffle on a record, playlist, artist, or automatic playlist, the phone opens its
+// now-playing sheet. A wide window stays on the page: the deck beside it shows what's playing. The
+// cover screen always does.
 export function showNowPlaying() {
   if (cover?.matches) return;
   if (isPhone()) shell.openNowPlaying?.();
-  else nav.go({ view: 'queue' });
 }

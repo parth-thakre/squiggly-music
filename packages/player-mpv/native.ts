@@ -1,3 +1,4 @@
+import { playbackError } from '../core/playbackErrors';
 import koffi from 'koffi';
 import type { AudioDevice, AudioPath } from '../core/contracts';
 import { libmpvCandidates, libmpvMissing } from './libraries';
@@ -129,32 +130,47 @@ export class NativePlayer {
   command(...args: string[]) {
     if (this.commandNative(this.handle, [...args, null]) < 0) throw new Error(`Audio engine rejected ${args[0]}.`);
   }
+  // The entry just told to play, by mpv's playlist entry id, until it starts. A song mpv was still
+  // trying may fail after that; it says nothing of this one. (None before client API 1.108.)
+  private awaiting: number | null = null;
+  expect(index: number | null) {
+    this.awaiting = index === null || !this.supportsStopKeepPlaylist ? null : this.number(`playlist/${index}/id`);
+  }
   // starts: entries mpv began loading (start-file). seeks: seeks mpv carried out, the host's own
   // and loop-file's, which goes back to the start of a repeating song by seeking. outputFailed:
-  // the first entry that ended because the audio output wouldn't open, by mpv's playlist entry id
+  // the entries that ended because the audio output wouldn't open, by mpv's playlist entry id
   // (null before client API 1.108).
-  drainEvents(): { error: string | null; shutdown: boolean; starts: number; seeks: number; outputFailed: { entry: number | null } | null } {
+  drainEvents(): { error: string | null; shutdown: boolean; starts: number; seeks: number; outputFailed: { entry: number | null }[]; more: boolean } {
     let error: string | null = null;
-    let starts = 0, seeks = 0;
-    let outputFailed: { entry: number | null } | null = null;
+    let starts = 0, seeks = 0, more = true;
+    const outputFailed: { entry: number | null }[] = [];
     // Limit work per tick even if a backend floods its event queue.
     for (let i = 0; i < 100; i++) {
       const pointer = this.waitEvent(this.handle, 0);
-      if (!pointer) break;
+      if (!pointer) { more = false; break; }
       const event = koffi.decode(pointer, MpvEvent) as { event_id: number; data: unknown };
-      if (event.event_id === 0) break;
-      if (event.event_id === 1) return { error, shutdown: true, starts, seeks, outputFailed };
-      if (event.event_id === 6) starts++;
+      if (event.event_id === 0) { more = false; break; }
+      if (event.event_id === 1) return { error, shutdown: true, starts, seeks, outputFailed, more };
+      if (event.event_id === 6) {
+        starts++;
+        if (this.awaiting !== null && event.data && Number(koffi.decode(event.data, 'int64_t')) === this.awaiting) this.awaiting = null;
+      }
+      // The queue overflowed, so its start may be among the events lost.
+      if (event.event_id === 24) this.awaiting = null;
       if (event.event_id === 20) seeks++;
       if (event.event_id === 7 && event.data) {
         const end = koffi.decode(event.data, this.supportsStopKeepPlaylist ? EndFileEntry : EndFile) as { reason: number; error: number; playlist_entry_id?: number | bigint };
-        if (end.reason === 4) error = `Playback failed in libmpv (code ${end.error}). Check the file, server connection, and output device.`;
-        if (end.reason === 4 && end.error === AO_INIT_FAILED && !outputFailed) {
-          outputFailed = { entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) };
+        if (this.awaiting !== null) {
+          if (Number(end.playlist_entry_id) !== this.awaiting) continue;
+          this.awaiting = null;
+        }
+        if (end.reason === 4) error = playbackError(end.error);
+        if (end.reason === 4 && end.error === AO_INIT_FAILED) {
+          outputFailed.push({ entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) });
         }
       }
     }
-    return { error, shutdown: false, starts, seeks, outputFailed };
+    return { error, shutdown: false, starts, seeks, outputFailed, more };
   }
   devices(): AudioDevice[] {
     const count = Math.min(this.number('audio-device-list/count') ?? 0, 128);
