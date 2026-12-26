@@ -11,8 +11,8 @@ import type { Message, Plugin } from 'esbuild';
 
 export interface Bundle { code: string; hash: string; inputs: string[] }
 
-export const HOST_MODULES: readonly string[] = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@squiggly/extension-api'];
-export const HOST_GLOBAL = '__squigglyHost';
+const HOST_MODULES: readonly string[] = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@squiggly/extension-api'];
+const HOST_GLOBAL = '__squigglyHost';
 
 const hostModules: Plugin = {
   name: 'squiggly-host-modules',
@@ -66,13 +66,14 @@ function folderOnly(dir: string): Plugin {
   };
 }
 
+const SHOWN_MESSAGES = 5;
 // esbuild's messages as plain lines: "src/index.ts:3:10: Could not resolve "x"".
-export function formatMessages(messages: readonly Message[], limit = 5): string {
-  const lines = messages.slice(0, limit).map(message => {
+function formatMessages(messages: readonly Message[]): string {
+  const lines = messages.slice(0, SHOWN_MESSAGES).map(message => {
     const where = message.location ? `${message.location.file}:${message.location.line}:${message.location.column + 1}: ` : '';
     return `${where}${message.text}`;
   });
-  if (messages.length > limit) lines.push(`…and ${messages.length - limit} more.`);
+  if (messages.length > SHOWN_MESSAGES) lines.push(`…and ${messages.length - SHOWN_MESSAGES} more.`);
   return lines.join('\n');
 }
 

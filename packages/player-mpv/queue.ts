@@ -1,16 +1,12 @@
+import { QUEUE_LIMIT } from '../core/contracts';
 import { shuffleOrder } from '../core/playOrder';
 import type { PlayableTrack, QueueEdit } from './protocol';
 
-// Same bound as QUEUE_LIMIT in core/validation.ts, kept here so the host bundle avoids Effect schemas.
-export const QUEUE_LIMIT = 1000;
 interface PlaylistEngine { command(...args: string[]): void; number(name: string): number | null }
 const gone = () => new Error('That song is no longer in the queue. Try again.');
 // The host stores its own entry type (with a queue-entry id); edits keep each item whole.
-export type Edit<T extends PlayableTrack> = Exclude<QueueEdit, { type: 'queue-add' }> | { type: 'queue-add'; tracks: T[]; where: 'next' | 'end' | number };
+type Edit<T extends PlayableTrack> = Exclude<QueueEdit, { type: 'queue-add' }> | { type: 'queue-add'; tracks: T[]; where: 'next' | 'end' | number };
 
-// Applies one edit to mpv's playlist and the host's parallel copy, entry by entry, so a
-// native failure part-way leaves both describing the same list. `live` is false after a
-// legacy argument-less stop: mpv's playlist is then empty and only the private copy remains.
 // Gives the entry at `index` a new location in place: a new playlist entry moved onto its index,
 // then the old one removed. Never the entry playing, which would start again.
 export function relocateEntry<T extends PlayableTrack>(native: PlaylistEngine, queue: T[], live: boolean, index: number, item: T) {
@@ -27,6 +23,9 @@ export function relocateEntry<T extends PlayableTrack>(native: PlaylistEngine, q
   }
 }
 
+// Applies one edit to mpv's playlist and the host's parallel copy, entry by entry, so a
+// native failure part-way leaves both describing the same list. `live` is false after a
+// legacy argument-less stop: mpv's playlist is then empty and only the private copy remains.
 export function editQueue<T extends PlayableTrack>(native: PlaylistEngine, queue: T[], live: boolean, edit: Edit<T>) {
   const current = live ? native.number('playlist-pos') ?? -1 : -1;
   switch (edit.type) {
@@ -81,11 +80,11 @@ export function editQueue<T extends PlayableTrack>(native: PlaylistEngine, queue
 // Shuffle mode turning on: the entries after the current one (all of them, with nothing current)
 // are put in random order, one playlist-move at a time, so mpv's playlist and the host's copy stay
 // the same list throughout. The current entry and those before it keep their places.
-export function shuffleQueue<T extends PlayableTrack & { entry: string }>(native: PlaylistEngine, queue: T[], live: boolean, random: () => number = Math.random) {
+export function shuffleQueue<T extends PlayableTrack & { entry: string }>(native: PlaylistEngine, queue: T[], live: boolean) {
   const position = () => live ? native.number('playlist-pos') ?? -1 : -1;
   let current = position();
   let playing = queue[current]?.entry;
-  let wanted = shuffleOrder(queue.length, current, random).map(index => queue[index]);
+  let wanted = shuffleOrder(queue.length, current).map(index => queue[index]);
   for (let index = Math.max(0, current + 1); ; index++) {
     // mpv can move on to the next song while the moves run: the one just after the old song at
     // that moment, perhaps moved since. The old song's plan would bury it among the rest (or put
@@ -97,7 +96,7 @@ export function shuffleQueue<T extends PlayableTrack & { entry: string }>(native
       if (now <= current) return;
       if (now > current + 1) editQueue(native, queue, live, { type: 'queue-move', from: now, to: current + 1 });
       current++; playing = queue[current].entry;
-      wanted = shuffleOrder(queue.length, current, random).map(i => queue[i]);
+      wanted = shuffleOrder(queue.length, current).map(i => queue[i]);
       index = current + 1;
     }
     if (index >= wanted.length) return;

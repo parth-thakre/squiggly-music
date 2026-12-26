@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type Ke
 import type { Share } from '../../../../../packages/core/contracts';
 import { copyText } from './exports';
 import { api, invalidate, onLibraryReset, useResource } from './library';
+import { isPhone } from './nowPlaying';
 import { nav } from './route';
 import { plural } from './ui';
 import './share.css';
@@ -10,7 +11,7 @@ import './share.css';
 // Navidrome makes them only with EnableSharing on; its refusal is shown as it comes. The dialog
 // opens from the menus (menu.tsx); Settings lists the links that exist.
 
-export interface ShareRequest { ids: string[]; title: string }
+interface ShareRequest { ids: string[]; title: string }
 let request: ShareRequest | null = null;
 let invoker: HTMLElement | null = null;
 const listeners = new Set<() => void>();
@@ -20,7 +21,6 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 // On phones the dialog is a sheet with its own history entry, so the back gesture closes it
 // rather than changing the page behind it (as with the menu and the palette).
 let inHistory = false;
-const isPhone = () => matchMedia('(max-width: 760px)').matches;
 
 export function openShare(next: ShareRequest) {
   const focus = document.activeElement;
@@ -76,7 +76,7 @@ function Dialog({ target }: { target: ShareRequest }) {
   const [copied, setCopied] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const sheet = matchMedia('(max-width: 760px)').matches;
+  const sheet = isPhone();
 
   useLayoutEffect(() => { box.current?.querySelector<HTMLElement>(share ? '.share-copy' : 'input:checked')?.focus({ preventScroll: true }); }, [share]);
 

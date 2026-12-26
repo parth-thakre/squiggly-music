@@ -105,14 +105,11 @@ function paletteOf(coverArt: string) {
 // for before the 64px palette so the desktop main process serves both from one upstream request.
 const earlyImages: HTMLImageElement[] = [];
 const warmedCovers = new Set<string>();
-const earlyListeners = new Set<() => void>();
-const onEarly = (listener: () => void) => { earlyListeners.add(listener); return () => { earlyListeners.delete(listener); }; };
 onLibraryReset(() => { warmedCovers.clear(); earlyImages.length = 0; });
 function markCoverWarm(coverArt: string) {
   if (warmedCovers.has(coverArt)) return;
   warmedCovers.add(coverArt);
   if (warmedCovers.size > 160) warmedCovers.delete(warmedCovers.values().next().value!);
-  for (const listener of earlyListeners) listener();
 }
 export function useNextCover(coverArt: string | null | undefined, size: number) {
   useEffect(() => {
@@ -131,9 +128,6 @@ export function useNextCover(coverArt: string | null | undefined, size: number) 
     return () => clearTimeout(timer);
   }, [coverArt, size]);
 }
-// Whether the next song's sleeve has been asked for (or already loaded at full deck size), so it
-// shows at once when warm and waits only briefly behind the current song when cold.
-export const useNextCoverAsked = (coverArt: string | null | undefined) => useSyncExternalStore(onEarly, () => !!coverArt && warmedCovers.has(coverArt));
 
 // Real titles carry qualifiers: "(Original Motion Picture Soundtrack)", "- Single", "[From "Film"]".
 // Only recognised release qualifiers split off, so "I'm Gonna Be (500 Miles)" stays whole.

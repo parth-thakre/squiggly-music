@@ -1,4 +1,4 @@
-# Local upstream checkouts. Keep references/README.md in Squiggly's source.
+# Local upstream checkouts.
 /references/feishin/
 /references/t3code/
 /references/lossless-cut/
@@ -6,6 +6,8 @@
 
 node_modules/
 out/
+# The website's copy of the app, from `npm run build:site`.
+/site/try/
 dist/
 .env
 .env.*

@@ -6,7 +6,7 @@ import { isStarred, setStarred } from './favorites';
 import { albumDetails, api, invalidate, isStale, load, notKept, playlistEditor } from './library';
 import { current, getPlayer, isAway, player, type PlayerState } from './player';
 import { forget, isContainerKept, isKept, keep, keptSupported } from './keptState';
-import { showNowPlaying } from './nowPlaying';
+import { isPhone, showNowPlaying } from './nowPlaying';
 import { nav } from './route';
 import { ratingOf, ratingText, setRating } from './ratings';
 import { labelOf, registry, type MenuItem, type MenuTarget } from './registry';
@@ -52,12 +52,11 @@ export function openMenu(event: Pick<ReactMouseEvent, 'clientX' | 'clientY' | 'p
   openedAt = performance.now(); pressed = false;
   // On phones the menu is a sheet, so the back gesture closes it first, like the now-playing
   // sheet. (Not while that sheet is open: it already owns the back gesture.)
-  if (!inHistory && phoneWidth() && !nav.overlayOpen) {
+  if (!inHistory && isPhone() && !nav.overlayOpen) {
     inHistory = true;
     nav.openOverlay(() => {}, () => { inHistory = false; finishClose(); closed?.(); closed = null; });
   }
 }
-const phoneWidth = () => matchMedia('(max-width: 760px)').matches;
 // The tap or click that opened the menu must not also choose from it: on a phone the sheet rises
 // under the finger, and Chrome can hand it the end of the same gesture. A pointer's click counts
 // once a press has started inside the menu, or once the menu has been up for a moment; a click
@@ -79,7 +78,7 @@ function finishClose() {
 // Resolves once the menu is really gone, including its history entry on phones, so an action
 // that navigates runs after the back step rather than being undone by it. Asked again before
 // then, it waits for the same step.
-export function closeMenu(): Promise<void> {
+function closeMenu(): Promise<void> {
   if (!inHistory) { finishClose(); return Promise.resolve(); }
   return closing ??= new Promise(resolve => { closed = () => { closing = null; resolve(); }; nav.closeOverlay(); });
 }
@@ -135,7 +134,7 @@ export function ContextMenu() {
   const [typing, setTyping] = useState<string | null>(null);
   // Where focus should land after the next render (an item id), if not the first item.
   const focusNext = useRef<string | null>(null);
-  const sheet = phoneWidth();
+  const sheet = isPhone();
   const level = menu?.levels[menu.levels.length - 1];
 
   const choose = async (at: OpenMenu, row: Row) => {
@@ -218,7 +217,7 @@ export function ContextMenu() {
     // sits on the bottom edge whatever the size, so it stays unless the window grows past a
     // phone's width: on Android the window resizes for the keyboard (the menu's text fields) and
     // as the system bars come and go, and loses focus to the system's own panels.
-    const onResize = () => { if (!sheet || !phoneWidth()) void closeMenu(); };
+    const onResize = () => { if (!sheet || !isPhone()) void closeMenu(); };
     const onBlur = () => { if (!sheet) void closeMenu(); };
     addEventListener('keydown', onKey); addEventListener('resize', onResize); addEventListener('blur', onBlur);
     return () => { removeEventListener('keydown', onKey); removeEventListener('resize', onResize); removeEventListener('blur', onBlur); };

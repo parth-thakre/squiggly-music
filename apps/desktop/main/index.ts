@@ -10,14 +10,14 @@ import { rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Effect, Either, Schema } from 'effect';
 import iconPath from './assets/icon.png?asset';
-import { emptyPlayer, emptyDiagnostics, listedDevice, ONLINE } from '../../../packages/core/contracts';
+import { emptyPlayer, emptyDiagnostics, listedDevice, ONLINE, QUEUE_LIMIT } from '../../../packages/core/contracts';
 import { LAUNCH_WAIT, OUT_OF_REACH, PROBE_TIMEOUT, Reach, type ProbeOutcome } from '../../../packages/core/reach';
 import { PlayReports, type SendOutcome } from '../../../packages/core/plays';
 import { reducedKbps } from '../../../packages/core/streamQuality';
 import { KEPT_MESSAGES, keyOf, MB } from '../../../packages/core/kept';
 import { CommandSchema, ConnectionSchema, IdSchema, LibraryRequestSchemas, PlayTracksSchema, SaveM3uSchema } from '../../../packages/core/validation';
 import {
-  defaultSettings, QUEUE_LIMIT, QueueAddSchema, QueueJumpSchema, QueueMoveSchema, QueueRemoveSchema, RadioSeedSchema,
+  defaultSettings, QueueAddSchema, QueueJumpSchema, QueueMoveSchema, QueueRemoveSchema, RadioSeedSchema,
   SettingsFileSchema, SettingsPatchSchema, WindowStateSchema,
 } from '../../../packages/core/desktopValidation';
 import { defaultPlayModes, OpenPathsSchema, PlayModesSchema, PlaysFileSchema } from '../../../packages/core/desktopValidation';
@@ -33,7 +33,7 @@ import { PlayTracker, type PlayEvent } from './plays';
 import { QueueSync } from './queueSync';
 import { SavedQueueCopy } from './savedQueue';
 import { Radio } from './radio';
-import { readSink, SinkWatch } from './sinks';
+import { SinkWatch } from './sinks';
 import { startMpris, type MediaSession } from './mpris';
 import { Account } from './account';
 import { initialUpdateState, Updates } from './updates';
@@ -171,7 +171,7 @@ let playModes = new JsonStore('', PlayModesSchema, defaultPlayModes());
 const updates = new Updates(() => state.update, next => { state.update = next; broadcast(); }, () => settings.value.checkForUpdates, (name, data) => remote.update(name, data));
 const plays = new PlayTracker();
 // What the Linux sound server says the sink mpv plays into runs at (sinks.ts). Nothing elsewhere.
-const sinks = new SinkWatch(query => readSink(query), { record: (ms, failed) => metrics.record('sink.probe', ms, failed) });
+const sinks = new SinkWatch((ms, failed) => metrics.record('sink.probe', ms, failed));
 // Quit clears the session at once, but the final queue save (possibly queued behind a save
 // still in flight) belongs to the session that was current when quit began.
 let finalSession: { generation: number; client: SubsonicClient } | null = null;
@@ -192,12 +192,6 @@ let reports: PlayReports | null = null;
 // extension discovery can't be trusted. Probes use a fresh client until one answers.
 let unverified: { connection: Connection } | null = null;
 let answered: SubsonicClient | null = null;
-const hostName = (client: SubsonicClient, name?: string) => {
-  // A plain HTTP server is named with its scheme, since nothing sent to it is encrypted.
-  const address = new URL(client.baseUrl);
-  const where = `${address.protocol === 'http:' ? 'http://' : ''}${address.host}`;
-  return name ? `${name} (${where})` : where;
-};
 const reach = new Reach({
   probe: probeServer,
   changed: next => {
@@ -223,7 +217,7 @@ async function probeServer(): Promise<ProbeOutcome> {
 function serverReturned(outcome: ProbeOutcome) {
   if (unverified && answered && server) {
     server = answered; unverified = null;
-    state.server = { ...state.server, name: hostName(answered, outcome.kind === 'answered' ? outcome.name : undefined) };
+    state.server = { ...state.server, name: answered.hostName(outcome.kind === 'answered' ? outcome.name : undefined) };
   }
   updateTray(); updateMedia();
   if (server && !state.player.queue.length) void loadSavedSong(server);
@@ -996,7 +990,7 @@ function adopt(candidate: SubsonicClient, info: { name: string }, connection: Co
     const caches = Promise.all([lyricsCache?.bind(key), coverCache?.bind(key)]);
     const session = ++connectionGeneration; resetSessionState();
     reach.leave();
-    state.server = { ...state.server, connected: true, name: hostName(candidate, info.name), sessionId: randomUUID(), account: `${candidate.baseUrl}\n${connection.username}`, reconnectError: null };
+    state.server = { ...state.server, connected: true, name: candidate.hostName(info.name), sessionId: randomUUID(), account: `${candidate.baseUrl}\n${connection.username}`, reconnectError: null };
     if (keptStore && keeper && keptStore.account !== null && keptStore.account !== key) yield* Effect.promise(() => keeper!.forgetAll());
     // Bind independent per-account stores in parallel to cut startup/connect latency.
     yield* Effect.promise(() => Promise.all([keptStore?.bind(key).catch(() => undefined), caches]));
@@ -1017,7 +1011,7 @@ function adoptAway(candidate: SubsonicClient, connection: Connection, key: strin
   void answers?.bind(key);
   connectionGeneration++; resetSessionState();
   unverified = { connection };
-  state.server = { ...state.server, connected: true, name: hostName(candidate), sessionId: randomUUID(), account: `${candidate.baseUrl}\n${connection.username}`, reconnecting: false, reconnectError: null };
+  state.server = { ...state.server, connected: true, name: candidate.hostName(), sessionId: randomUUID(), account: `${candidate.baseUrl}\n${connection.username}`, reconnecting: false, reconnectError: null };
   reports?.bind(key);
   void lyricsCache?.bind(key);
   void coverCache?.bind(key);
@@ -1751,7 +1745,7 @@ app.whenReady().then(async () => {
     playModes.load(),
     keptStore.load().catch(() => undefined),
     playsStore.load(),
-    startStreamRelay(fetch, {
+    startStreamRelay({
       cacheDir: join(userData, 'song-cache'),
       // While someone waits on a page or a sleeve: 12 seconds at once, then twice as fast as it
       // plays, so a song can't run dry and a slow connection keeps room for them; background

@@ -1,13 +1,13 @@
 import { Either, Schema } from 'effect';
 import type { Settings } from './contracts';
-import { DeviceSchema, IdSchema, QUEUE_LIMIT, QueuedPlaysSchema } from './validation';
+import { QUEUE_LIMIT } from './contracts';
+import { DeviceSchema, IdSchema, QueuedPlaysSchema } from './validation';
 import { DEFAULT_KEPT_LIMIT_MB, KEPT_LIMIT_MB, KEPT_LIMITS } from './kept';
 import { PLAY_COUNTS_AT } from './plays';
 import { STREAM_QUALITIES } from './streamQuality';
 
 // Desktop-only request and file schemas: queue editing, radio, settings, and window state.
 // Main-process only; keep out of renderer imports like validation.ts.
-export { QUEUE_LIMIT };
 const IndexSchema = Schema.Number.pipe(Schema.int(), Schema.between(0, QUEUE_LIMIT - 1));
 // Where: next, the end, or before the entry at an index (a drop onto the queue).
 export const QueueAddSchema = Schema.Tuple(Schema.Array(IdSchema).pipe(Schema.minItems(1), Schema.maxItems(QUEUE_LIMIT)), Schema.Union(Schema.Literal('next', 'end'), IndexSchema));
@@ -61,7 +61,6 @@ const SizeSchema = Schema.Number.pipe(Schema.int(), Schema.between(1, 100_000));
 export const WindowStateSchema = Schema.Struct({
   mini: Schema.optional(Schema.Struct({ x: CoordinateSchema, y: CoordinateSchema, width: SizeSchema, height: SizeSchema })),
 });
-export type WindowState = Schema.Schema.Type<typeof WindowStateSchema>;
 
 // Repeat and shuffle (play-modes.json), set by player commands rather than Settings, and handed to
 // the audio host when it starts. Missing keys take their default, as in settings.
@@ -69,7 +68,7 @@ export const PlayModesSchema = Schema.Struct({
   repeat: Schema.optionalWith(Schema.Literal('off', 'all', 'one'), { default: () => 'off' as const }),
   shuffle: setting(false),
 });
-export type PlayModes = Schema.Schema.Type<typeof PlayModesSchema>;
+type PlayModes = Schema.Schema.Type<typeof PlayModesSchema>;
 export const defaultPlayModes = (): PlayModes => Schema.decodeUnknownSync(PlayModesSchema)({});
 
 // What the sound server says about its sinks (main/sinks.ts). Each object of `pw-dump`'s array

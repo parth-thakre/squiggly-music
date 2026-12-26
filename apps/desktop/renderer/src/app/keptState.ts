@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { KeepKind, KeepRequest, KeptApi, KeptDetail, KeptState, Result, Track } from '../../../../../packages/core/contracts';
+import type { KeepKind, KeepRequest, KeptApi, KeptDetail, KeptState, Result } from '../../../../../packages/core/contracts';
 import { keepStatus, type KeepView } from '../../../../../packages/core/kept';
 
 // Songs kept on this device, as the host reports them: the desktop's main process
@@ -49,10 +49,6 @@ if (source) {
   });
   void pull();
 }
-// Asks again at once, after something this page did.
-export const refreshKept = () => { if (source) void pull(); };
-
-export const getKept = () => state;
 export const useKept = () => useSyncExternalStore(subscribe, () => state);
 export const useKeptVersion = () => useSyncExternalStore(subscribe, () => version);
 export const isKept = (trackId: string) => present.has(trackId);
@@ -60,7 +56,6 @@ export const isContainerKept = (kind: KeepKind, id: string) => complete.has(`${k
 export const keptCount = () => present.size;
 
 // A Keep control's state. `current` is the list the page shows now, to tell a stale copy.
-export type KeepControl = Omit<KeepView, 'status'> & { status: KeepView['status'] | 'admitting' };
 export function useKeepStatus(kind: KeepKind, id: string, current?: readonly string[]): KeepView {
   const kept = useKept();
   const [detail, setDetail] = useState<KeptDetail | null>(null);
@@ -78,28 +73,27 @@ export function useKeepStatus(kind: KeepKind, id: string, current?: readonly str
 export async function keep(request: KeepRequest): Promise<Result> {
   if (!source) return { ok: false, error: 'This version of Squiggly can\'t keep songs.' };
   const result = await source.keep(request);
-  refreshKept();
+  void pull();
   return result;
 }
 export async function cancelKeep(kind: KeepKind, id: string): Promise<Result> {
   if (!source) return { ok: true, value: undefined };
   const result = await source.cancel(kind, id);
-  refreshKept();
+  void pull();
   return result;
 }
 export async function forget(kind: KeepKind, id: string): Promise<Result> {
   if (!source) return { ok: true, value: undefined };
   const result = await source.forget(kind, id);
-  refreshKept();
+  void pull();
   return result;
 }
 export async function forgetAll(): Promise<Result> {
   if (!source) return { ok: true, value: undefined };
   const result = await source.forgetAll();
-  refreshKept();
+  void pull();
   return result;
 }
 export const keptContainer = (kind: KeepKind, id: string): Promise<Result<KeptDetail>> => source
   ? source.container(kind, id) : Promise.resolve({ ok: false, error: 'This version of Squiggly can\'t keep songs.' });
 export const openKeptFolder = (): Promise<Result> => source?.openDir ? source.openDir() : Promise.resolve({ ok: true, value: undefined });
-export const keptTracks = (tracks: readonly Track[]) => tracks.filter(track => track.source === 'navidrome' && present.has(track.id));

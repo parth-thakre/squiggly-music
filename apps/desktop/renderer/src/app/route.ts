@@ -74,7 +74,7 @@ const reduced = reducedMotion;
 const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
 // The record, playlist, or mix whose sleeve should travel on the next move.
 export const morph = { id: null as string | null };
-export function transition(update: () => void) {
+function transition(update: () => void) {
   if (!document.startViewTransition || reduced.matches || document.hidden) { update(); return; }
   const view = document.startViewTransition(async () => {
     flushSync(update);

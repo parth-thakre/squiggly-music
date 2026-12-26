@@ -8,7 +8,7 @@ import { attachSpaces, round, timeWords } from '../lyrics/words';
 // sing. Cue data is checked separately, so a malformed cue never costs the listener the lines.
 const Milliseconds = Schema.Number.pipe(Schema.finite(), Schema.nonNegative());
 const Count = Milliseconds.pipe(Schema.int());
-export const StructuredLyricsSchema = Schema.Struct({
+const StructuredLyricsSchema = Schema.Struct({
   synced: Schema.Boolean, offset: Schema.optional(Schema.Number.pipe(Schema.finite())), kind: Schema.optional(Schema.String),
   line: Schema.optional(Schema.Array(Schema.Struct({ start: Schema.optional(Milliseconds), value: Schema.String.pipe(Schema.maxLength(4096)) })).pipe(Schema.maxItems(5000))),
   cueLine: Schema.optional(Schema.Unknown), agents: Schema.optional(Schema.Unknown),
@@ -29,7 +29,7 @@ const CueLinesSchema = Schema.Array(CueLineSchema).pipe(Schema.maxItems(20_000))
 const AgentsSchema = Schema.Array(Schema.Struct({
   id: Schema.String.pipe(Schema.maxLength(256)), role: Schema.String.pipe(Schema.maxLength(64)),
 })).pipe(Schema.maxItems(64));
-export type CueLine = Schema.Schema.Type<typeof CueLineSchema>;
+type CueLine = Schema.Schema.Type<typeof CueLineSchema>;
 type Cue = Schema.Schema.Type<typeof CueSchema>;
 
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true });
@@ -39,7 +39,7 @@ const continuation = (bytes: Uint8Array, at: number) => at < bytes.length && (by
 // of the cue line's value. Servers that count differently are caught by the checks (a range that
 // splits a character, runs past the end, or overlaps the one before); then, if the cue values
 // appear in order in the text, those are used instead. Otherwise null.
-export function cueRanges(value: string, cues: readonly Cue[]): { from: number; to: number }[] | null {
+function cueRanges(value: string, cues: readonly Cue[]): { from: number; to: number }[] | null {
   const bytes = encoder.encode(value);
   const ranges: { from: number; to: number }[] = [];
   let after = 0, valid = true;
@@ -64,7 +64,7 @@ export function cueRanges(value: string, cues: readonly Cue[]): { from: number; 
 // The words of one line from its cue line. `text` is the line as shown (line[index].value): when a
 // main voice's cue line is only part of it, the rest is added as words that light whole at the
 // edges of the sung part. Joined, the words spell `text`. Null when the cues can't be placed.
-export function cueWords(text: string, cueLine: CueLine, offsetMs: number): LyricWord[] | null {
+function cueWords(text: string, cueLine: CueLine, offsetMs: number): LyricWord[] | null {
   const cues = cueLine.cue ?? [];
   if (!cues.length) return null;
   const ranges = cueRanges(cueLine.value, cues);

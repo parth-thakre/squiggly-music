@@ -20,7 +20,7 @@ const Reference = Schema.NullOr(Text(256));
 const Optional = <A, I>(schema: Schema.Schema<A, I>) => Schema.optional(schema);
 const People = Schema.Array(Schema.Struct({ id: Text(256), name: Text(4096) })).pipe(Schema.maxItems(50));
 // Track, as the connector makes it, with bounded strings. Only server songs are ever kept.
-export const KeptTrackSchema = Schema.Struct({
+const KeptTrackSchema = Schema.Struct({
   id: IdSchema, title: Text(4096), artist: Text(4096), album: Text(4096),
   duration: Schema.NullOr(Schema.Number.pipe(Schema.finite(), Schema.nonNegative())),
   source: Schema.Literal('navidrome'),

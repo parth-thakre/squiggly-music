@@ -36,6 +36,18 @@ LD_LIBRARY_PATH="$PWD/.local/runtime/usr/lib64" npm run dev
 
 `npm run smoke:packaged -- <executable>` starts a packaged build and checks its preload bridge and process isolation; [packaging.md](packaging.md) has the details.
 
+## The website
+
+`site/` is static and is published to the `gh-pages` branch by hand. The page is one long line (`site/line.js`): it takes its route from where things are on the page, so moving a section moves the line too, and shaking it to the music is only a matter of nudging its points. `PAIRS` in that file holds the two colours the page takes from each record.
+
+The page runs the app itself. Build it before serving or publishing `site/`, since `site/try/` is git-ignored:
+
+```bash
+npm run build:site
+```
+
+That copy talks to Navidrome's demo server from the page, with no host (`src/bridge/directLibrary.ts`), and `src/siteMain.ts` lets the page around it follow the player. `site/demo/` holds the demo library's list and sleeves, so it opens without waiting for that server. `node scripts/site-demo.mjs` refreshes it.
+
 ## Limits
 
 The queue holds up to 1,000 songs. Server requests time out after 15 seconds and responses over 8 MiB are refused. The audio process reports its state every 250 ms, and only the squiggle interpolates between those reports. A ready audio process that sends nothing for 6 seconds is stuck inside a libmpv call, which no command can reach. The app kills it, starts another, and puts the queue back at the same song and position, playing or paused as it was. It does this at most twice in 10 minutes; after that the deck asks for a restart. Restarting the engine by hand also puts the queue back, paused.

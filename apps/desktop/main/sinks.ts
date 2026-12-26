@@ -11,22 +11,20 @@ import { parseSampleSpec, sinkFormat, sinkResamples } from '../../../packages/co
 // pipewire-pulse. Either may be missing, and then the line stays blank. The answer is the
 // server's report about its sink, never what a DAC receives. See docs/audio.md.
 
-export const PROBE_TIMEOUT_MS = 2000;
+const PROBE_TIMEOUT_MS = 2000;
 // While playing, the sink is asked again this often. Changes (another song, another output
 // format) ask sooner, but never within PROBE_GAP_MS of the last time.
-export const PROBE_EVERY_MS = 10_000;
-export const PROBE_GAP_MS = 3000;
+const PROBE_EVERY_MS = 10_000;
+const PROBE_GAP_MS = 3000;
 
-export interface SinkQuery {
+interface SinkQuery {
   // The audio host's process id, which owns mpv's stream.
   pid: number | undefined;
   // mpv's current-ao and audio-device.
   backend: string | null;
   device: string;
 }
-export type SinkFacts = Omit<AudioSink, 'resampling'>;
-// Runs a tool and gives its standard output, or null when it is missing, fails, or takes too long.
-export type Run = (file: string, args: string[]) => Promise<string | null>;
+type SinkFacts = Omit<AudioSink, 'resampling'>;
 
 // mpv outputs that can reach a sound server. Only pipewire and pulse name a sink themselves; the
 // others are found by their stream alone, and direct ALSA use has none, so it stays unknown.
@@ -34,11 +32,12 @@ const PROBED = new Set(['pipewire', 'pulse', 'alsa', 'jack']);
 const NAMED = new Set(['pipewire', 'pulse']);
 const probeable = (backend: string | null): backend is string => backend !== null && PROBED.has(backend);
 
-export const execText = (file: string, args: string[], timeout = PROBE_TIMEOUT_MS): Promise<string | null> => new Promise(resolve => {
+// Runs a tool and gives its standard output, or null when it is missing, fails, or takes too long.
+const run = (file: string, args: string[]): Promise<string | null> => new Promise(resolve => {
   try {
     // A dump of a busy desktop passes Node's default 1 MiB. C locale keeps numbers in the JSON plain.
     execFile(file, args, {
-      timeout, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true, encoding: 'utf8',
+      timeout: PROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, windowsHide: true, encoding: 'utf8',
       env: { ...process.env, LC_ALL: 'C' },
     }, (error, stdout) => resolve(error ? null : stdout));
   } catch { resolve(null); }
@@ -59,7 +58,7 @@ const typeOf = (item: unknown) => typeof item === 'object' && item !== null && '
 
 // PipeWire ------------------------------------------------------------------------------
 type PwNode = Schema.Schema.Type<typeof PwNodeSchema>;
-export interface PwDump {
+interface PwDump {
   nodes: Map<number, PwNode>;
   // Output node id to the input node ids it links to.
   links: Map<number, Set<number>>;
@@ -70,7 +69,7 @@ export interface PwDump {
 }
 // Null when the text is not a dump: not JSON, not an array, or no node in it (a running
 // PipeWire always lists its driver nodes).
-export function parsePwDump(text: string | null): PwDump | null {
+function parsePwDump(text: string | null): PwDump | null {
   const items = jsonArray(text);
   if (!items) return null;
   const dump: PwDump = { nodes: new Map(), links: new Map(), clientPids: new Map(), defaultSink: null };
@@ -106,7 +105,7 @@ const namedDevice = (device: string) => /^(?:pipewire|pulse)\/(.+)$/.exec(device
 const usesDefault = (device: string) => device === 'auto' || device === 'pipewire' || device === 'pulse';
 
 // mpv's own streams in the graph: the host's process id, on the node or on its client.
-export function mpvStreams(dump: PwDump, pid: number | undefined): PwNode[] {
+function mpvStreams(dump: PwDump, pid: number | undefined): PwNode[] {
   if (pid === undefined) return [];
   return [...dump.nodes.values()].filter(node => {
     const props = node.info.props;
@@ -121,7 +120,7 @@ export function mpvStreams(dump: PwDump, pid: number | undefined): PwNode[] {
 // a guess, since the session manager can move a stream elsewhere. Other outputs may not be talking
 // to this PipeWire at all, so without a stream they are unknown here. A stream linked to no sink,
 // or to several, is unknown.
-export function pipewireSink(dump: PwDump, query: SinkQuery): SinkFacts | null {
+function pipewireSink(dump: PwDump, query: SinkQuery): SinkFacts | null {
   if (!probeable(query.backend)) return null;
   const streams = mpvStreams(dump, query.pid);
   if (streams.length) {
@@ -139,9 +138,9 @@ export function pipewireSink(dump: PwDump, query: SinkQuery): SinkFacts | null {
 // PulseAudio (or pipewire-pulse without pw-dump) --------------------------------------------
 type PactlSink = Schema.Schema.Type<typeof PactlSinkSchema>;
 type PactlSinkInput = Schema.Schema.Type<typeof PactlSinkInputSchema>;
-export const parsePactlSinks = (text: string | null) => { const items = jsonArray(text); return items && decodeEach(PactlSinkSchema, items); };
-export const parsePactlSinkInputs = (text: string | null) => { const items = jsonArray(text); return items && decodeEach(PactlSinkInputSchema, items); };
-export function parsePactlInfo(text: string | null) {
+const parsePactlSinks = (text: string | null) => { const items = jsonArray(text); return items && decodeEach(PactlSinkSchema, items); };
+const parsePactlSinkInputs = (text: string | null) => { const items = jsonArray(text); return items && decodeEach(PactlSinkInputSchema, items); };
+function parsePactlInfo(text: string | null) {
   if (!text) return null;
   try { return Either.getOrNull(Schema.decodeUnknownEither(PactlInfoSchema)(JSON.parse(text))); } catch { return null; }
 }
@@ -153,7 +152,7 @@ function pulseFacts(sink: PactlSink, route: SinkRoute): SinkFacts | null {
 }
 // The same order as PipeWire's: mpv's own sink-input by process id, then the device, then the
 // default sink, which is asked for only when it's needed. The last two are guesses and say so.
-export async function pulseSink(sinks: readonly PactlSink[], inputs: readonly PactlSinkInput[], query: SinkQuery, defaultSink: () => Promise<string | null>): Promise<SinkFacts | null> {
+async function pulseSink(sinks: readonly PactlSink[], inputs: readonly PactlSinkInput[], query: SinkQuery, defaultSink: () => Promise<string | null>): Promise<SinkFacts | null> {
   if (!probeable(query.backend)) return null;
   const pid = query.pid === undefined ? null : String(query.pid);
   const input = pid === null ? undefined : inputs.find(item => item.properties?.['application.process.id'] === pid);
@@ -170,8 +169,8 @@ export async function pulseSink(sinks: readonly PactlSink[], inputs: readonly Pa
 // Other outputs may talk to another server (PulseAudio beside a PipeWire kept for screen sharing,
 // or PULSE_SERVER set elsewhere), so the dump settles them only when mpv's stream is in it. Then,
 // or when pw-dump is missing or doesn't answer, pactl is asked. Never throws.
-export async function readSink(query: SinkQuery, run: Run = execText, platform: string = process.platform): Promise<SinkFacts | null> {
-  if (platform !== 'linux' || !probeable(query.backend)) return null;
+async function readSink(query: SinkQuery): Promise<SinkFacts | null> {
+  if (process.platform !== 'linux' || !probeable(query.backend)) return null;
   try {
     const dump = parsePwDump(await run('pw-dump', ['-N']));
     if (dump && (query.backend === 'pipewire' || mpvStreams(dump, query.pid).length)) return pipewireSink(dump, query);
@@ -196,15 +195,12 @@ export class SinkWatch {
   private startedAt = -Infinity;
   private epoch = 0;
   private query: SinkQuery | null = null;
-  private platform: string;
 
-  constructor(private probe: (query: SinkQuery) => Promise<SinkFacts | null>, private options: { platform?: string; record?: (ms: number, failed: boolean) => void } = {}) {
-    this.platform = options.platform ?? process.platform;
-  }
+  constructor(private record: (ms: number, failed: boolean) => void) {}
 
   // `pid` is the audio host's process id.
   observe(player: PlayerSnapshot, pid: number | undefined) {
-    if (this.platform !== 'linux') return;
+    if (process.platform !== 'linux') return;
     const audio = player.audio;
     if (player.engine !== 'ready' || player.currentIndex < 0 || !probeable(audio.outputBackend)) { this.reset(); return; }
     const now = Date.now();
@@ -231,9 +227,9 @@ export class SinkWatch {
     this.pending = false; this.startedAt = now; this.busy = true;
     const epoch = this.epoch;
     const began = performance.now();
-    void this.probe(query).then(sink => ({ sink, failed: false }), () => ({ sink: null, failed: true })).then(({ sink, failed }) => {
+    void readSink(query).then(sink => ({ sink, failed: false }), () => ({ sink: null, failed: true })).then(({ sink, failed }) => {
       this.busy = false;
-      this.options.record?.(performance.now() - began, failed);
+      this.record(performance.now() - began, failed);
       if (epoch !== this.epoch) return;
       // No answer is unknown, not the last answer. The first ask for a song may land before the
       // server has linked mpv's new stream, so when it finds no sink, or only guesses at one from

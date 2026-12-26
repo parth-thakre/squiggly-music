@@ -4,10 +4,10 @@ import type { AudioServer, AudioSink } from './contracts';
 // the main process share them. The report is what the server says it opened the sink with, never
 // what a DAC receives, so nothing here claims anything about the hardware.
 
-export const serverName = (server: AudioServer) => server === 'pipewire' ? 'PipeWire' : 'PulseAudio';
+const serverName = (server: AudioServer) => server === 'pipewire' ? 'PipeWire' : 'PulseAudio';
 
 // True only when both rates are known and differ; null when either is unknown.
-export function sinkResampling(sinkRate: number | null, outputRate: number | null): boolean | null {
+function sinkResampling(sinkRate: number | null, outputRate: number | null): boolean | null {
   if (!sinkRate || !outputRate) return null;
   return sinkRate !== outputRate;
 }
@@ -29,7 +29,7 @@ export function parseSampleSpec(spec: string): { format: string | null; channels
 }
 
 // s32le reads as s32 and s24-32le as s24-32; big-endian formats keep their be.
-export const showFormat = (format: string) => format.replace(/le$/, '');
+const showFormat = (format: string) => format.replace(/le$/, '');
 const kHz = (rate: number) => `${(rate / 1000).toLocaleString('en', { maximumFractionDigits: 1 })} kHz`;
 
 // Whether the server resamples what mpv sends through this sink. Null for a sink that was only

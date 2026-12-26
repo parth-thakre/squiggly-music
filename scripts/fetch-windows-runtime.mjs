@@ -30,6 +30,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { digest, downloads, fetchPinned } from './fetch-common.mjs';
+import { checkBinaryPins, TAR } from './runtime-pins.mjs';
 import { DLL, verifyBuild } from '../build/libmpv/recipe.mjs';
 
 const NODE_VERSION = 'v22.23.3';
@@ -39,22 +40,10 @@ const KOFFI_SHA512 = 'LYoO19cTIA7xjl+3s4VeGagCAO38VNXZ969DNszb1wTwJUjrHLrAbHFkk8
 const ESBUILD_VERSION = '0.25.12';
 const ESBUILD_SHA512 = 'alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA==';
 
-// Each Windows binary must match the JavaScript that npm installed from the lockfile.
-const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages;
-for (const [js, binary, version, sha512] of [
+checkBinaryPins([
   ['koffi', '@koromix/koffi-win32-x64', KOFFI_VERSION, KOFFI_SHA512],
   ['esbuild', '@esbuild/win32-x64', ESBUILD_VERSION, ESBUILD_SHA512],
-]) {
-  const installed = JSON.parse(readFileSync(`node_modules/${js}/package.json`, 'utf8')).version;
-  const locked = lock[`node_modules/${binary}`];
-  if (installed !== version || locked?.version !== version || locked?.integrity !== `sha512-${sha512}`) {
-    throw new Error(`${js} changed (installed ${installed}, locked ${binary} ${locked?.version}). Update its version and SHA-512 in ${import.meta.filename}.`);
-  }
-}
-
-// On Windows, use the system bsdtar: Git's GNU tar can shadow it on PATH and reads
-// "C:\..." as a remote host.
-const TAR = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+], import.meta.filename);
 
 const nodeZip = `node-${NODE_VERSION}-win-x64.zip`;
 const koffiTgz = `koffi-win32-x64-${KOFFI_VERSION}.tgz`;

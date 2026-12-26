@@ -3,6 +3,10 @@ import type { CommandSchema, ConnectionSchema } from './validation';
 import type { StreamQuality } from './streamQuality';
 import type { StoredLibrary } from './stored';
 
+// The most songs a queue holds: play requests, edits, saved queues, and the audio host. Here, not
+// in validation.ts, so the page and the audio host don't bundle the schema library for it.
+export const QUEUE_LIMIT = 1000;
+
 export type PlayerCommand = Schema.Schema.Type<typeof CommandSchema>;
 export type Connection = Schema.Schema.Type<typeof ConnectionSchema>;
 

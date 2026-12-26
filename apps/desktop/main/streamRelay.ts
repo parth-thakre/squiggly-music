@@ -10,20 +10,19 @@
 // already an MP3 at or under the bitrate, or a conversion Navidrome has kept whole. One that is
 // neither an MP3 nor ranged plays from its start, as without the relay.
 //
-// With a cache folder (the app's), every server song comes through the relay, the original too,
-// and each is downloaded whole to a file there while it plays: libmpv reads the file as it fills,
-// so a song that has downloaded can't stall, however the network does later. A download that goes
-// quiet for STALL_MS is asked for again from the byte it reached (a stream that goes silent
-// without closing otherwise holds libmpv for its network timeout, or, as seen on Windows, for
-// good). Once the songs being played have downloaded, the ones queued next (want) download, one
-// at a time. A read further on than the download has reached is fetched for itself, as without
-// the cache, while the download goes on.
+// Every server song comes through the relay, the original too, and each is downloaded whole to a
+// file in the cache folder while it plays: libmpv reads the file as it fills, so a song that has
+// downloaded can't stall, however the network does later. A download that goes quiet for STALL_MS
+// is asked for again from the byte it reached (a stream that goes silent without closing otherwise
+// holds libmpv for its network timeout, or, as seen on Windows, for good). Once the songs being
+// played have downloaded, the ones queued next (want) download, one at a time. A read further on
+// than the download has reached is fetched for itself, while the download goes on.
 //
-// With `pace`, a download of a song whose length in seconds is known takes its first leadSeconds
-// of audio at once, then, while pace.when says so, goes at `speed` times the music's own rate
-// rather than as fast as the connection allows. Over a slow connection (the server's upload,
-// reached over Tailscale, say) a download at full speed fills it, and every page and sleeve waits
-// in line behind the music; when nothing else is asked for, full speed gets the songs in sooner.
+// A download of a song whose length in seconds is known takes its first pace.leadSeconds of audio
+// at once, then, while pace.when says so, goes at pace.speed times the music's own rate rather than
+// as fast as the connection allows. Over a slow connection (the server's upload, reached over
+// Tailscale, say) a download at full speed fills it, and every page and sleeve waits in line behind
+// the music; when nothing else is asked for, full speed gets the songs in sooner.
 //
 // The addresses carry the account's credentials, so they stay in this process: libmpv is given
 // http://127.0.0.1:<port>/<random token>, and nothing else is served. The files hold only audio,
@@ -44,6 +43,8 @@ const RETRY_MS = 1_000;
 const HEAD_BYTES = 64 * 1024;
 // A stream that sends nothing for this long is given up on and asked for again.
 const STALL_MS = 10_000;
+// The most the files may hold together; the songs used longest ago go first.
+const CACHE_BYTES = 2 * 1024 ** 3;
 // Tries in a row that bring nothing before a download gives up; the wait grows with each.
 const FAILURES = 5;
 // A read this close past what has downloaded waits for the download rather than asking for its
@@ -96,17 +97,14 @@ class Download {
   }
 }
 
-export interface RelayEvent { name: 'stream.stalled' | 'stream.downloaded' | 'stream.failed'; key: string | null; bytes: number; ms?: number }
-export interface RelayOptions {
-  // Where songs download to. Without one, nothing is kept: each read is its own stream.
-  cacheDir?: string;
-  // The most the files may hold together; the songs used longest ago go first.
-  cacheBytes?: number;
-  stallMs?: number;
+interface RelayEvent { name: 'stream.stalled' | 'stream.downloaded' | 'stream.failed'; key: string | null; bytes: number; ms?: number }
+interface RelayOptions {
+  // Where songs download to.
+  cacheDir: string;
   // For diagnostics: never the addresses, only the song's key and sizes.
-  onEvent?: (event: RelayEvent) => void;
+  onEvent: (event: RelayEvent) => void;
   // `when`: the pace holds only while this says so; otherwise downloads go at full speed.
-  pace?: { leadSeconds: number; speed: number; when?: () => boolean };
+  pace: { leadSeconds: number; speed: number; when: () => boolean };
 }
 
 export interface StreamRelay {
@@ -120,12 +118,11 @@ export interface StreamRelay {
   want(keys: string[]): void;
   // Forgets every song, as when the account signs out.
   forget(): void;
-  close(): Promise<void>;
 }
 
-export async function startStreamRelay(fetchSong: typeof fetch = fetch, options: RelayOptions = {}): Promise<StreamRelay> {
-  const { cacheDir, cacheBytes = 2 * 1024 ** 3, stallMs = STALL_MS, onEvent, pace } = options;
-  if (cacheDir) { await rm(cacheDir, { recursive: true, force: true }); await mkdir(cacheDir, { recursive: true }); }
+export async function startStreamRelay({ cacheDir, onEvent, pace }: RelayOptions): Promise<StreamRelay> {
+  await rm(cacheDir, { recursive: true, force: true });
+  await mkdir(cacheDir, { recursive: true });
   const songs = new Map<string, Song>();
   const keyed = new Map<string, Song>();
   let wanted: string[] = [];
@@ -141,7 +138,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
     url.searchParams.set('estimateContentLength', 'true');
     if (offset > 0) url.searchParams.set('timeOffset', String(offset));
     for (let attempt = 1; ; attempt++) {
-      const answer = await fetchSong(url, { signal, redirect: 'error', headers: range ? { range } : {} });
+      const answer = await fetch(url, { signal, redirect: 'error', headers: range ? { range } : {} });
       if ((answer.status !== 429 && answer.status !== 503) || attempt === ATTEMPTS) return answer;
       await answer.body?.cancel().catch(() => {});
       await new Promise(resolve => setTimeout(resolve, RETRY_MS));
@@ -156,41 +153,26 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
     response.on('close', () => abort.abort());
     const range = request.headers.range;
     const start = Number(/^bytes=(\d+)-/.exec(range ?? '')?.[1] ?? 0);
-    const head = request.method === 'HEAD';
-    if (cacheDir) return serveDownload(song, response, abort.signal, range, start, head);
-
-    let first: Body | null = null;
-    if (!song.shape) {
-      const answer = await open(song, 0, abort.signal);
-      if (!playable(answer)) { await answer.body?.cancel().catch(() => {}); response.writeHead(502).end(); return; }
-      first = new Body(answer, stallMs);
-      song.shape = await shapeOf(answer, first, song.duration);
-      if (song.shape.kind === 'ranges' && !range) return pass(answer, first, response, head);
-      // This answer runs from the start: kept when that's where the read starts.
-      const fromStart = song.shape.kind === 'mp3' ? start < song.shape.tag : song.shape.kind === 'whole' && start === 0;
-      if (!fromStart) { first.cancel(); first = null; }
-    }
-    return live(song, song.shape, first, response, abort.signal, range, start, head);
+    return serveDownload(song, response, abort.signal, range, start, request.method === 'HEAD');
   }
 
-  // A read from the song's own stream (or `first`, the answer that gave its shape, when it starts
-  // where the read does), not its download.
-  async function live(song: Song, shape: Shape, first: Body | null, response: ServerResponse, signal: AbortSignal, range: string | undefined, start: number, head: boolean) {
+  // A read from the song's own stream, not its download.
+  async function live(song: Song, shape: Shape, response: ServerResponse, signal: AbortSignal, range: string | undefined, start: number, head: boolean) {
     if (shape.kind === 'ranges') {
       const answer = await open(song, 0, signal, range);
       if (!playable(answer)) { await answer.body?.cancel().catch(() => {}); response.writeHead(502).end(); return; }
-      return pass(answer, new Body(answer, stallMs), response, head);
+      return pass(answer, new Body(answer), response, head);
     }
     if (shape.kind === 'whole') {
       // No reading from an offset: the song plays from its start.
       if (start > 0) { response.writeHead(416, { 'content-range': 'bytes */*' }).end(); return; }
-      const body = first ?? await opened(await open(song, 0, signal), stallMs);
+      const body = await opened(await open(song, 0, signal));
       if (!body) { response.writeHead(502).end(); return; }
       response.writeHead(200, { 'content-type': 'audio/mpeg', 'accept-ranges': 'none' });
       return finish(body, response, head, Infinity);
     }
-    if (start >= shape.length) { first?.cancel(); response.writeHead(416, { 'content-range': `bytes */${shape.length}` }).end(); return; }
-    const body = first ? (await first.skip(start), first) : await fromByte(song, shape, start, signal);
+    if (start >= shape.length) { response.writeHead(416, { 'content-range': `bytes */${shape.length}` }).end(); return; }
+    const body = await fromByte(song, shape, start, signal);
     if (!body) { response.writeHead(502).end(); return; }
     response.writeHead(range ? 206 : 200, {
       'content-type': 'audio/mpeg', 'accept-ranges': 'bytes',
@@ -203,7 +185,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
   // A conversion from byte `start` of its constant-bitrate file.
   async function fromByte(song: Song, shape: Extract<Shape, { kind: 'mp3' }>, start: number, signal: AbortSignal) {
     if (start < shape.tag) {
-      const body = await opened(await open(song, 0, signal), stallMs);
+      const body = await opened(await open(song, 0, signal));
       await body?.skip(start);
       return body;
     }
@@ -211,12 +193,12 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
     // here; libmpv's reader then finds the next frame.
     const seconds = (start - shape.tag) / shape.perSecond;
     const offset = Math.floor(seconds);
-    const body = await opened(await open(song, offset, signal), stallMs);
+    const body = await opened(await open(song, offset, signal));
     if (body) { await body.skip(await tagLength(body)); await body.skip(Math.round((seconds - offset) * shape.perSecond)); }
     return body;
   }
 
-  // With the cache: from the song's file as it downloads, or, past where it has reached, live.
+  // From the song's file as it downloads, or, past where it has reached, live.
   async function serveDownload(song: Song, response: ServerResponse, signal: AbortSignal, range: string | undefined, start: number, head: boolean) {
     let download = song.download;
     if (!download || download.failed) { drop(song); download = create(song); }
@@ -229,7 +211,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
     try { shape = await reading.ready; } catch { response.writeHead(502).end(); return; }
     const length = shape.kind === 'mp3' ? shape.length : reading.length;
     const near = reading.have + Math.max(NEAR_BYTES, reading.rate * NEAR_SECONDS);
-    if (reading.failed || start > near || (shape.kind === 'ranges' && length === null)) return live(song, shape, null, response, signal, range, start, head);
+    if (reading.failed || start > near || (shape.kind === 'ranges' && length === null)) return live(song, shape, response, signal, range, start, head);
     if (shape.kind === 'whole') {
       if (start > 0) { response.writeHead(416, { 'content-range': 'bytes */*' }).end(); return; }
       response.writeHead(200, { 'content-type': reading.type, 'accept-ranges': 'none' });
@@ -247,7 +229,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
   let files = 0;
   function create(song: Song) {
     // A file of its own each time: one being deleted can't take a new download's with it.
-    const path = join(cacheDir!, `${song.token}-${++files}`);
+    const path = join(cacheDir, `${song.token}-${++files}`);
     const file = openFile(path, 'w+');
     file.catch(() => {});
     song.download = new Download(path, file);
@@ -266,7 +248,6 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
   // Songs being played download first. Once each of those has, the first song wanted that hasn't
   // downloads; any other stops where it is, to go on if it's wanted again.
   function schedule() {
-    if (!cacheDir) return;
     const held = [...songs.values()].filter(song => song.download);
     const playing = held.some(song => { const d = song.download!; return d.readers > 0 && !d.done && !d.failed; });
     let next: Song | undefined;
@@ -287,11 +268,11 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
   function evict() {
     const held = [...songs.values()].filter(song => song.download);
     let total = held.reduce((sum, song) => sum + song.download!.have, 0);
-    if (total <= cacheBytes) return;
+    if (total <= CACHE_BYTES) return;
     const spare = held.filter(song => { const d = song.download!; return !d.readers && !d.running && !(song.key && wanted.includes(song.key)); })
       .sort((a, b) => a.download!.used - b.download!.used);
     for (const song of spare) {
-      if (total <= cacheBytes) break;
+      if (total <= CACHE_BYTES) break;
       total -= song.download!.have;
       void drop(song);
     }
@@ -309,12 +290,12 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
         const outcome = await fetchFrom(song, download, file, control.signal).catch((error: unknown) => error instanceof Stall ? 'stalled' : 'error');
         if (download.done || control.signal.aborted) break;
         if (outcome === 'refused') { fail(song, download); break; }
-        if (outcome === 'stalled') onEvent?.({ name: 'stream.stalled', key: song.key ?? null, bytes: download.have });
+        if (outcome === 'stalled') onEvent({ name: 'stream.stalled', key: song.key ?? null, bytes: download.have });
         if (download.have > before) failures = 0;
         else if (++failures >= FAILURES) { fail(song, download); break; }
         await new Promise(resolve => { const timer = setTimeout(resolve, RETRY_MS * failures); control.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(null); }, { once: true }); });
       }
-      if (download.done) onEvent?.({ name: 'stream.downloaded', key: song.key ?? null, bytes: download.have, ms: Date.now() - began });
+      if (download.done) onEvent({ name: 'stream.downloaded', key: song.key ?? null, bytes: download.have, ms: Date.now() - began });
     } catch {
       if (!control.signal.aborted) fail(song, download);
     } finally {
@@ -326,7 +307,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
   function fail(song: Song, download: Download) {
     download.failed = true;
     download.settle.reject(new Error('The song could not be downloaded.'));
-    onEvent?.({ name: 'stream.failed', key: song.key ?? null, bytes: download.have });
+    onEvent({ name: 'stream.failed', key: song.key ?? null, bytes: download.have });
   }
 
   // One try: from the byte the download has reached to its end, or until the stream fails.
@@ -340,18 +321,14 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
       const signal = control.signal;
       // Background prefetch yields before opening a connection while someone waits on pages or
       // covers; if the song starts playing (readers > 0), wakePace() resumes it immediately.
-      if (pace?.when) {
-        while (download.readers === 0 && pace.when() && !signal.aborted) {
-          await download.waitPace(200, signal);
-        }
-        if (signal.aborted) return 'ended';
-      }
+      while (download.readers === 0 && pace.when() && !signal.aborted) await download.waitPace(200, signal);
+      if (signal.aborted) return 'ended';
       // A stream with no offsets starts again from the top; reads following it wait to catch up.
       if (song.shape?.kind === 'whole' && download.have > 0) { download.have = 0; await file.truncate(0); }
       if (download.have === 0) {
         const answer = await open(song, 0, signal);
         if (!playable(answer)) { await answer.body?.cancel().catch(() => {}); return 'refused'; }
-        body = new Body(answer, stallMs);
+        body = new Body(answer);
         song.shape ??= await shapeOf(answer, body, song.duration);
         const shape = song.shape;
         download.type = answer.headers.get('content-type') ?? 'application/octet-stream';
@@ -359,7 +336,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
         download.settle.resolve(shape);
       } else if (song.shape?.kind === 'ranges') {
         const answer = await open(song, 0, signal, `bytes=${download.have}-`);
-        body = await opened(answer, stallMs);
+        body = await opened(answer);
         if (!body) throw new Error('No stream.');
         if (answer.status === 200) await body.skip(download.have);
       } else if (song.shape?.kind === 'mp3') {
@@ -368,7 +345,7 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
       } else throw new Error('No shape.');
       const from = download.have, at = Date.now();
       // The music's own rate in bytes a second, when the song's size and length are both known.
-      const audioRate = !pace ? null : song.shape.kind === 'mp3' ? song.shape.perSecond
+      const audioRate = song.shape.kind === 'mp3' ? song.shape.perSecond
         : download.length && song.duration ? download.length / song.duration : null;
       // Where the pace counts from: the start of this try, or the moment it last went unpaced.
       let since = { at, have: from };
@@ -384,10 +361,10 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
         if ((download.length !== null && download.have >= download.length) || signal.aborted) break;
         // Ahead of the pace: wait until it catches up, looking again often, since the pace may lift.
         // Background prefetch (readers === 0) yields while someone waits on pages or covers.
-        if (pace && (audioRate || (download.readers === 0 && pace.when))) {
+        if (audioRate || download.readers === 0) {
           for (;;) {
-            if (pace.when && !pace.when()) { since = { at: Date.now(), have: download.have }; break; }
-            if (download.readers === 0 && pace.when) {
+            if (!pace.when()) { since = { at: Date.now(), have: download.have }; break; }
+            if (download.readers === 0) {
               await download.waitPace(200, signal);
               if (signal.aborted) break;
               since = { at: Date.now(), have: download.have };
@@ -440,17 +417,11 @@ export async function startStreamRelay(fetchSong: typeof fetch = fetch, options:
       for (const key of wanted) { const download = keyed.get(key)?.download; if (download) download.used = now; }
       schedule();
     },
-    forget() { forgetAll(); },
-    close: async () => {
-      await forgetAll();
-      await new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); });
+    forget() {
+      for (const song of songs.values()) void drop(song);
+      songs.clear(); keyed.clear(); wanted = [];
     },
   };
-  function forgetAll() {
-    const dropped = [...songs.values()].map(drop);
-    songs.clear(); keyed.clear(); wanted = [];
-    return Promise.all(dropped);
-  }
 }
 
 // What a download has written, from `at` to `end`, waiting for more as it comes.
@@ -477,8 +448,8 @@ function playable(answer: Response) {
   const type = answer.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
   return answer.ok && answer.body !== null && !type.startsWith('text/') && type !== 'application/json' && type !== 'application/xml';
 }
-async function opened(answer: Response, idle = Infinity) {
-  if (playable(answer)) return new Body(answer, idle);
+async function opened(answer: Response) {
+  if (playable(answer)) return new Body(answer);
   await answer.body?.cancel().catch(() => {});
   return null;
 }
@@ -508,7 +479,7 @@ async function tagLength(body: Body) {
 // The bitrate of the MPEG audio layer III frame these bytes start with, in kbps; null for anything else.
 const MPEG1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 const MPEG2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-export function mp3Kbps(bytes: Uint8Array): number | null {
+function mp3Kbps(bytes: Uint8Array): number | null {
   if (bytes.length < 4 || bytes[0] !== 0xff || (bytes[1] & 0xe0) !== 0xe0) return null;
   const version = (bytes[1] >> 3) & 3, layer = (bytes[1] >> 1) & 3, index = bytes[2] >> 4;
   if (version === 1 || layer !== 1 || index === 0 || index === 15 || (bytes[2] >> 2 & 3) === 3) return null;
@@ -555,16 +526,15 @@ async function send(chunks: AsyncIterable<Buffer>, stop: () => void, response: S
 }
 
 // A response body read ahead as far as needed (fill, peek, skip), then sent on (chunks).
-// `idle`: how long a read may wait for the stream before it's taken as stalled (Stall).
+// A read that waits STALL_MS for the stream is taken as stalled (Stall).
 class Body {
   private head = Buffer.alloc(0);
   private ended = false;
   private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
-  constructor(answer: Response, private readonly idle = Infinity) { this.reader = answer.body!.getReader(); }
+  constructor(answer: Response) { this.reader = answer.body!.getReader(); }
   private async read() {
-    if (this.idle === Infinity) return this.reader.read();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const quiet = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Stall('The stream went quiet.')), this.idle); });
+    const quiet = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Stall('The stream went quiet.')), STALL_MS); });
     try { return await Promise.race([this.reader.read(), quiet]); } finally { clearTimeout(timer); }
   }
   async fill(bytes: number) {

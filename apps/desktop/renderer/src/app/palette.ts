@@ -117,7 +117,7 @@ export function blend(under: string, over: string, alpha: number) {
   return `#${[16, 8, 0].map(shift => Math.round(((a >> shift) & 255) * (1 - alpha) + ((b >> shift) & 255) * alpha).toString(16).padStart(2, '0')).join('')}`;
 }
 // The background of a selected or hovered row.
-export const selectedTint = (palette: Pick<Palette, 'ground' | 'ink'>) => blend(palette.ground, palette.ink, LINE_ALPHA);
+const selectedTint = (palette: Pick<Palette, 'ground' | 'ink'>) => blend(palette.ground, palette.ink, LINE_ALPHA);
 
 // Walk lightness away from the grounds in OKLCH until the colour meets the contrast minimum on all of them.
 function readableOklch([L, C, H]: Oklch, grounds: string[], minimum: number): string {
@@ -175,7 +175,7 @@ function vividBins(data: Uint8ClampedArray): HueBin[] {
 
 // The room a playing record makes: the colour its own page would take (picturePalette), dimmer,
 // with the deck a shade under it.
-export function paletteFromPixels(data: Uint8ClampedArray): Palette {
+function paletteFromPixels(data: Uint8ClampedArray): Palette {
   const buckets = new Map<number, { count: number; r: number; g: number; b: number }>();
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < 200) continue;
@@ -310,7 +310,7 @@ export function ensureContrast(color: string, grounds: string[], minimum: number
 // A server with no picture of an artist hands out a stock one: a pale grey figure on flat pale
 // grey. Told apart from a photograph (a black-and-white one too) by having no colour and only two
 // tones, and from a black-and-white logo by those two tones being light and close together.
-export function isStandIn(pixels: Uint8ClampedArray | readonly number[]): boolean {
+function isStandIn(pixels: Uint8ClampedArray | readonly number[]): boolean {
   const tones = new Map<number, number>();
   let count = 0, grey = 0;
   for (let i = 0; i + 3 < pixels.length; i += 4) {

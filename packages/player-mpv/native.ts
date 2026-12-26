@@ -36,12 +36,12 @@ export class NativePlayer {
   private destroy;
 
   constructor(libraryPath?: string, logFile?: string) {
-    const candidates = libmpvCandidates(process.platform, libraryPath);
+    const candidates = libmpvCandidates(libraryPath);
     let library: ReturnType<typeof koffi.load> | undefined;
     for (const candidate of candidates) {
       try { library = koffi.load(candidate); break; } catch { /* Try the next platform path. */ }
     }
-    if (!library) throw new Error(libmpvMissing(process.platform, libraryPath));
+    if (!library) throw new Error(libmpvMissing(libraryPath));
     this.library = library;
     this.clientApiVersion = null;
     this.supportsStopKeepPlaylist = false;

@@ -25,20 +25,19 @@ export const RADIO_WAIT = 3000;
 // When the server knows nothing like the seeds that isn't queued (its similar songs come from
 // Last.fm's artist information, which many artists lack), or can't say in time, the turn takes
 // songs at random from the last song's genre, then from anywhere on the server, so the music still
-// keeps going. A genre
-// longer than a request may carry (256 characters) goes straight to anywhere. Random songs that
-// all happen to be queued already are no sign the server has nothing new: the turn is tried again
-// in a minute, and only a server that gives no songs at all ends the queue.
+// keeps going. A genre longer than a request may carry (256 characters) goes straight to anywhere.
+// Random songs that all happen to be queued already are no sign the server has nothing new: the
+// turn is tried again in a minute, and only a server that gives no songs at all ends the queue.
 export const fallbackAsks = (last: Track): RandomSongOptions[] =>
   [...(last.genre && last.genre.length <= 256 ? [{ size: AUTOPLAY_ASK, genre: last.genre }] : []), { size: AUTOPLAY_ASK }];
 // A turn starts on the queue's next-to-last song, not its last: a server asking Last.fm can take
 // ten seconds to answer, and the songs should be there before the last one ends, or before anyone
 // skipping through gets to it.
-export const AUTOPLAY_AHEAD = 2;
+const AUTOPLAY_AHEAD = 2;
 // Whether `index` is among the last AUTOPLAY_AHEAD entries of a queue of `length`.
 export const nearEnd = (index: number, length: number) => index >= 0 && index < length && index >= length - AUTOPLAY_AHEAD;
 
-export interface AutoplayQueue { queue: readonly Track[]; entryIds: readonly string[]; index: number; repeat: RepeatMode; radio: boolean }
+interface AutoplayQueue { queue: readonly Track[]; entryIds: readonly string[]; index: number; repeat: RepeatMode; radio: boolean }
 // What a turn follows: the queue's last entry, once it or the one before it is playing, and the
 // songs to ask about. Null when there's nothing to do: radio, repeat, more songs still to come,
 // or a last entry that isn't a song from the server (a file from this computer, or a station,

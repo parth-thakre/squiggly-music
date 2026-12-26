@@ -39,7 +39,7 @@ sleepTimer.subscribe(() => {
 });
 import.meta.hot?.dispose(() => sleepTimer.cancel());
 
-export const useSleepTimer = () => useSyncExternalStore(sleepTimer.subscribe, sleepTimer.get);
+const useSleepTimer = () => useSyncExternalStore(sleepTimer.subscribe, sleepTimer.get);
 
 // The note under the song, recounted every few seconds while a timer counts down.
 export function useSleepNote(): string | null {

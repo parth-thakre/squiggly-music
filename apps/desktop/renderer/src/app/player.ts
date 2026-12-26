@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { AndroidPlayback, AndroidSession, AppSnapshot, AudioDevice, AudioPath, AutoplayView, ConnectOutcome, Connection, Diagnostics, Reachability, Result, SavedQueue, ServerState, Track, UpdateState } from '../../../../../packages/core/contracts';
 import type { RepeatMode } from '../../../../../packages/core/contracts';
-import { emptyDiagnostics, ONLINE } from '../../../../../packages/core/contracts';
+import { emptyDiagnostics, ONLINE, QUEUE_LIMIT } from '../../../../../packages/core/contracts';
 import { AUTOPLAY_ASK, AUTOPLAY_SONGS, autoplayTurn, fallbackAsks, freshSongs, keepQueued, nearEnd, noAutoplay, RADIO_WAIT } from '../../../../../packages/core/autoplay';
 import { KEPT_MESSAGES, keptOnly } from '../../../../../packages/core/kept';
 import { OUT_OF_REACH } from '../../../../../packages/core/reach';
@@ -80,9 +80,6 @@ export interface PlayerState {
 }
 export type SignInState = Pick<ServerState, 'saved' | 'canRemember' | 'reconnecting' | 'reconnectError'>;
 
-// The most songs a queue holds, on both builds (QUEUE_LIMIT in packages/core/validation.ts).
-// Kept here so the renderer doesn't bundle the schema library.
-export const QUEUE_LIMIT = 1000;
 
 const desktop = window.squiggly;
 const android = desktop ? undefined : window.squigglyAndroid;
@@ -156,7 +153,7 @@ export const currentEntry = (s: PlayerState) => s.entryIds[s.index] as string | 
 // The position right now, not as of the last report. The browser asks its audio element; the
 // desktop counts forward from the engine's last report (every 250 ms), at most one second ahead.
 export function livePosition() {
-  if (web && state.index >= 0 && Number.isFinite(web.active.currentTime)) return web.active.currentTime;
+  if (web && state.index >= 0 && web.active.readyState >= HTMLMediaElement.HAVE_METADATA && Number.isFinite(web.active.currentTime)) return web.active.currentTime;
   if (!state.playing) return state.position;
   const ahead = state.buffering ? 0 : Math.min((performance.now() - positionAt) / 1000, 1);
   const raw = state.duration > 0 ? Math.min(state.duration, state.position + ahead) : state.position + ahead;
@@ -181,7 +178,7 @@ const queueFull = (left: number) => left
 // A list longer than the queue plays as a window of it that includes the chosen song. The
 // window starts at that song (or ends with the list), and the index is translated, never
 // clamped onto a different song.
-export function queueWindow<T>(items: T[], start: number): { items: T[]; start: number } {
+function queueWindow<T>(items: T[], start: number): { items: T[]; start: number } {
   if (items.length <= QUEUE_LIMIT) return { items, start };
   const from = Math.max(0, Math.min(start, items.length - QUEUE_LIMIT));
   return { items: items.slice(from, from + QUEUE_LIMIT), start: start - from };
@@ -288,7 +285,9 @@ if (desktop) {
 // so the change between songs is short. Streams come through the host's /api/stream,
 // which keeps the Navidrome credentials off the device. A station comes through /api/station,
 // which keeps its stream address on the host too.
-const stream = (track: Track, mp3 = false) => isStation(track) ? `/api/station?id=${encodeURIComponent(stationIdOf(track))}`
+// The website's copy of the app has no host and asks the server itself (bridge/directLibrary.ts).
+const stream = (track: Track, mp3 = false) => window.squigglyDirect ? window.squigglyDirect.streamUrl(track, mp3)
+  : isStation(track) ? `/api/station?id=${encodeURIComponent(stationIdOf(track))}`
   : `/api/stream?id=${encodeURIComponent(track.id)}${mp3 ? '&format=mp3' : ''}`;
 const web = local && !android ? { active: new Audio(), standby: new Audio() } : null;
 // Every real load is a new playback instance. Play reports belong to the instance, so
@@ -341,9 +340,17 @@ function webLoad(index: number, { play = true, startAt = 0, patch = {} }: { play
   if (startAt && web.active.readyState >= HTMLMediaElement.HAVE_METADATA) { web.active.currentTime = startAt; plays.startAt = 0; }
   set({ ...patch, index, position: startAt, duration: track.duration ?? 0, buffering: play, error: null, playing: false, playId: `web.${plays.instance}`,
     delivery: isStation(track) ? null : web.active.dataset.mp3 ? 'mp3-fallback' : 'original-requested' });
-  if (play) void web.active.play().catch(() => set({ playing: false, buffering: false }));
+  if (play) startAudio(web.active);
   session(track);
   saveSoon();
+}
+function startAudio(element: HTMLAudioElement) {
+  const instance = plays.instance;
+  void element.play().catch(error => {
+    // A new load supersedes the old play. Media errors have their own handler and MP3 retry.
+    if (instance !== plays.instance || error.name === 'AbortError' || element.error) return;
+    set({ playing: false, buffering: false, error: 'Playback could not start. Press play to try again.' });
+  });
 }
 // Play reporting in the browser and on Android, by time actually listened, with the desktop's
 // rule: songs of 30 seconds or less start but never finish, others finish at Settings' share.
@@ -372,7 +379,8 @@ if (web) {
     element.addEventListener('loadedmetadata', () => { if (mine() && plays.startAt) { element.currentTime = plays.startAt; plays.startAt = 0; } });
     element.addEventListener('durationchange', () => { if (mine() && Number.isFinite(element.duration)) set({ duration: element.duration }); });
     element.addEventListener('timeupdate', () => {
-      if (!mine()) return;
+      // Replacing the source can emit a zero before metadata arrives. Keep the retry position.
+      if (!mine() || element.readyState === HTMLMediaElement.HAVE_NOTHING) return;
       const position = element.currentTime;
       const step = position - plays.lastPosition;
       if (Math.abs(step) >= .25) {
@@ -814,6 +822,15 @@ export const player = {
     if (local) { station++; webLoad(chosen.start, { patch: { queue: chosen.items, entryIds: mint(chosen.items.length), radio } }); return true; }
     return report(await desktop!.playTracks(chosen.items.map(track => track.id), chosen.start)).ok;
   },
+  // The website: puts a list on the deck without playing it. Nothing is downloaded until it plays.
+  cue(tracks: Track[], start: number) {
+    if (!web || !tracks.length || state.queue.length) return;
+    const element = web.active;
+    element.preload = 'none';
+    element.addEventListener('play', () => { element.preload = 'auto'; }, { once: true });
+    station++;
+    webLoad(start, { play: false, patch: { queue: tracks, entryIds: mint(tracks.length), radio: null, resumable: null } });
+  },
   // Plays the seed, then songs like it, and keeps adding more as the queue runs low.
   // Artist and record radio start from one of their songs: asking the server for songs like
   // a song is fast, while asking by artist can take longer than the request limit.
@@ -865,6 +882,11 @@ export const player = {
     // A new connection may be another account on the same server, so the last one's searches go,
     // even those stored before this page load knew of an account.
     clearSearches();
+    if (window.squigglyDirect) {
+      // Choosing the built-in demo again restores its shared-account restrictions.
+      await checkAccess();
+      return { ok: true, value: { type: 'connected' } };
+    }
     searchesFor(webAccount({ connected: true, pageConnection: true, serverName: result.value.serverName }));
     set({ connected: true, pageConnection: true, serverName: result.value.serverName, error: null });
     void offerResume();
@@ -965,7 +987,12 @@ export const player = {
       if (state.index < 0) return;
       // A song that already ended starts over as a new play (and a new report), not a resume.
       if (web.active.ended) { webLoad(state.index); return; }
-      if (web.active.paused) void web.active.play().catch(() => undefined); else web.active.pause();
+      // A failed element rejects play() without another error event. Reload the source to retry.
+      if (web.active.error) { webLoad(state.index, { startAt: isStation(current(state)) ? 0 : state.position }); return; }
+      if (web.active.paused) {
+        set({ buffering: web.active.readyState < HTMLMediaElement.HAVE_FUTURE_DATA, error: null });
+        startAudio(web.active);
+      } else web.active.pause();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = web.active.paused ? 'paused' : 'playing';
       return;
     }
@@ -1052,6 +1079,7 @@ export const player = {
     saveModes();
   },
   // `entryId`, when given, is the entry the gesture started on; another entry is never seeked.
+  // The position squiggle passes it (transport.tsx hands this function over as onSeek).
   seek(seconds: number, entryId?: string) {
     const track = current(state);
     // A station is live: there is no position to seek to.

@@ -19,7 +19,7 @@ const RELEASES = 'https://github.com/parth-thakre/squiggly-music/releases';
 const FIRST_CHECK = 10_000;
 const EVERY = 6 * 60 * 60 * 1000;
 
-export function updateMode(): UpdateState['mode'] {
+function updateMode(): UpdateState['mode'] {
   if (!app.isPackaged) return 'off';
   if (process.env.FLATPAK_ID) return 'off';
   return process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_DIR ? 'install' : 'notify';

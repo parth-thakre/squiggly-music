@@ -6,10 +6,9 @@ import type {
   NowPlayingEntry,
 } from '../core/contracts';
 import { STATION_ID_MAX, stationTrack } from '../core/stations';
-import type { PlayableTrack } from '../player-mpv/protocol';
 import { Metrics } from '../core/metrics';
 import { IdSchema, LibraryRequestSchemas } from '../core/validation';
-import { type LrclibOptions, lrclibLyrics, parseLrc } from '../lyrics/lrclib';
+import { lrclibLyrics, parseLrc } from '../lyrics/lrclib';
 import { timeWords } from '../lyrics/words';
 import { md5Hex, randomSalt } from './auth';
 import { LyricsListSchema, structuredLyrics } from './lyrics';
@@ -284,13 +283,13 @@ function protocolError(code: number | undefined): ServerError {
 
 // An address typed without a scheme ("music.example.com") is tried as HTTPS, then HTTP, which
 // is only used once the person agrees (resolveServerAddress).
-export const hasScheme = (input: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(input.trim());
-export function serverUrlCandidates(input: string): string[] {
+const hasScheme = (input: string) => /^[a-z][a-z0-9+.-]*:\/\//i.test(input.trim());
+function serverUrlCandidates(input: string): string[] {
   const trimmed = input.trim();
   return hasScheme(trimmed) ? [trimmed] : [`https://${trimmed}`, `http://${trimmed}`];
 }
 
-export function normalizeServerUrl(input: string): string {
+function normalizeServerUrl(input: string): string {
   let url: URL;
   try { url = new URL(input.trim()); }
   catch { throw new ServerError('Enter your server\'s address, such as music.example.com.'); }
@@ -307,7 +306,7 @@ export function normalizeServerUrl(input: string): string {
 // Whether an address stays on this computer or its own network: loopback, private (10/8,
 // 172.16/12, 192.168/16, fc00::/7) or link-local (169.254/16, fe80::/10). A name other than
 // localhost can't be told apart without looking it up, so it counts as beyond.
-export function localAddress(url: string): boolean {
+function localAddress(url: string): boolean {
   const host = new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host === '::1') return true;
   // An IPv4 address written as IPv6 (::ffff:192.168.1.2) is written in hex by URL.
@@ -384,7 +383,7 @@ function played(sort: TrackSort, songs: readonly NativeSong[]) {
 }
 // A server that can't sort tracks has them sorted here, as Navidrome's own API would, up to this
 // many songs: the library is read whole through search3, 500 at a time, and kept for a minute.
-export const SORT_HERE_LIMIT = 10_000;
+const SORT_HERE_LIMIT = 10_000;
 const LIBRARY_FRESH_MS = 60_000;
 // Not numeric: Navidrome's titles sort as text, so Coda 11 comes before Coda 2 either way.
 const collator = new Intl.Collator(undefined, { sensitivity: 'base' });
@@ -396,7 +395,7 @@ const shuffleKey = (seed: string, id: string) => {
   for (const char of `${seed}:${id}`) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0;
   return hash;
 };
-export function sortHere(songs: readonly Song[], sort: TrackSort, seed: string): Song[] {
+function sortHere(songs: readonly Song[], sort: TrackSort, seed: string): Song[] {
   const byId = (a: Song, b: Song) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   const text = (a: string | undefined, b: string | undefined) => collator.compare(a ?? '', b ?? '');
   const order = (keep: ((song: Song) => boolean) | null, compare: (a: Song, b: Song) => number) =>
@@ -428,7 +427,7 @@ const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 // closes, as a browser reads it. Every attempt either matches or fails at its second character,
 // so the text is read once however many "<" it holds (the server allows 100,000 characters).
 const tags = /<[a-z!?/][^>]*(?:>|$)/gi;
-export function plainText(html: string): string | null {
+function plainText(html: string): string | null {
   const text = html
     .replace(/<a\b[^<>]*>\s*Read more on Last\.fm\s*<\/a>\.?/gi, ' ')
     .replace(tags, ' ')
@@ -473,8 +472,8 @@ const toItems = (items: Schema.Schema.Type<ReturnType<typeof itemsSchema>>): Lib
 });
 // search3's page for each kind, as asked: counts 0 to 200 (8 artists, 16 records, 40 songs when
 // left out), offsets from 0.
-export type SearchPages = Required<SearchOptions>;
-export function searchPages(options: SearchOptions = {}): SearchPages {
+type SearchPages = Required<SearchOptions>;
+function searchPages(options: SearchOptions = {}): SearchPages {
   const count = (value: number | undefined, fallback: number) => value === undefined ? fallback : clamp(value, 0, 200);
   const offset = (value: number | undefined) => value === undefined ? 0 : clamp(value, 0, 1_000_000);
   return {
@@ -484,7 +483,7 @@ export function searchPages(options: SearchOptions = {}): SearchPages {
   };
 }
 // Subsonic has no totals: a kind that came back full may have more.
-export function searchResults(items: LibraryItems, pages: SearchPages): SearchResults {
+function searchResults(items: LibraryItems, pages: SearchPages): SearchResults {
   const artists = pages.artistCount ? items.artists : [], albums = pages.albumCount ? items.albums : [], tracks = pages.songCount ? items.tracks : [];
   return { artists, albums, tracks, capped: {
     artists: pages.artistCount > 0 && artists.length >= pages.artistCount,
@@ -496,11 +495,7 @@ export function searchResults(items: LibraryItems, pages: SearchPages): SearchRe
 // A station as the connector knows it: with its stream address, which, like streamLocation's,
 // stays with the desktop's main and audio processes, the browser build's host, and the Android
 // player. LibraryApi.radioStations hands out RadioStation, without it.
-export interface StationSource extends RadioStation { streamUrl: string }
-
-// How the client reaches the server. The Android app passes a fetch that runs natively
-// (bridge/android/http.ts), which has no CORS or mixed-content rules to satisfy.
-export interface ClientOptions { fetch?: typeof globalThis.fetch; sortHereLimit?: number }
+interface StationSource extends RadioStation { streamUrl: string }
 
 export class SubsonicClient {
   readonly baseUrl: string;
@@ -518,8 +513,10 @@ export class SubsonicClient {
   // The whole library for sortHere (null: more songs than it sorts), and when it was read.
   #library: { songs: readonly Song[] | null; at: number } | null = null;
   #reading: Effect.Effect<readonly Song[] | null, Error> | null = null;
-  // lrclib overrides the LRCLIB address and fetch for tests; it is only contacted when a lyrics lookup allows it.
-  constructor(connection: Connection, private metrics: Metrics, private lrclib: LrclibOptions = {}, private options: ClientOptions = {}) {
+  // How the client reaches the server, and LRCLIB when a lyrics lookup allows it. The Android app
+  // passes a fetch that runs natively (apps/android/web/http.ts), which has no CORS or
+  // mixed-content rules to satisfy.
+  constructor(connection: Connection, private metrics: Metrics, private fetcher: typeof fetch = fetch) {
     this.baseUrl = normalizeServerUrl(connection.url);
     this.#password = connection.password;
     const salt = randomSalt();
@@ -536,6 +533,13 @@ export class SubsonicClient {
         Effect.catchAll(() => Effect.succeed(new Map<string, readonly number[]>())),
       ),
     ));
+  }
+  // The server as shown to the person. A plain HTTP one is named with its scheme, since nothing
+  // sent to it is encrypted.
+  hostName(name?: string) {
+    const address = new URL(this.baseUrl);
+    const where = `${address.protocol === 'http:' ? 'http://' : ''}${address.host}`;
+    return name ? `${name} (${where})` : where;
   }
   private supports(extension: string, version = 1) {
     return this.extensions.pipe(Effect.map(extensions => extensions.get(extension)?.includes(version) ?? false));
@@ -568,7 +572,7 @@ export class SubsonicClient {
   private send<A, B>(metric: string, url: string, init: RequestInit, limitMB: number, accept: (response: Response) => B, parse: (body: Uint8Array<ArrayBuffer>, accepted: B) => A, seconds = ANSWER_SECONDS) {
     const task = Effect.tryPromise({
       try: async signal => {
-        const response = await (this.options.fetch ?? fetch)(url, { ...init, signal, redirect: 'error' }).catch(error => { throw fetchFailure(error); });
+        const response = await this.fetcher(url, { ...init, signal, redirect: 'error' }).catch(error => { throw fetchFailure(error); });
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
         try {
           const accepted = accept(response);
@@ -749,21 +753,19 @@ export class SubsonicClient {
       const kept = this.#library;
       if (kept && (kept.songs === null || !refresh || Date.now() - kept.at < LIBRARY_FRESH_MS)) return Effect.succeed(kept.songs);
       if (!this.#reading) {
-        const limit = this.options.sortHereLimit ?? SORT_HERE_LIMIT;
         const counted = this.request('getScanStatus', ScanStatusSchema).pipe(
           Effect.map(result => result.scanStatus.count ?? null), Effect.orElseSucceed(() => null));
         const page = (offset: number) => this.request('search3', SongPageSchema, {
           query: '""', artistCount: '0', albumCount: '0', songCount: '500', songOffset: String(offset),
         }).pipe(Effect.map(result => result.searchResult3.song ?? []));
         const read: Effect.Effect<readonly Song[] | null, Error> = Effect.gen(function* () {
-          if (limit <= 0) return null;
           const count = yield* counted;
-          if (count !== null && count > limit) return null;
+          if (count !== null && count > SORT_HERE_LIMIT) return null;
           const songs: Song[] = [];
           while (true) {
             const next = yield* page(songs.length);
             songs.push(...next);
-            if (songs.length > limit) return null;
+            if (songs.length > SORT_HERE_LIMIT) return null;
             if (next.length < 500) return songs;
           }
         });
@@ -911,7 +913,7 @@ export class SubsonicClient {
       }))),
     // An unknown song simply has no server lyrics.
     Effect.catchIf(error => error instanceof ServerError && error.code === 70, () => Effect.succeed(null)));
-    return server.pipe(Effect.flatMap(found => found || !lookup ? Effect.succeed(found) : this.metrics.measure('lyrics.lrclib', lrclibLyrics(query, this.lrclib))));
+    return server.pipe(Effect.flatMap(found => found || !lookup ? Effect.succeed(found) : this.metrics.measure('lyrics.lrclib', lrclibLyrics(query, this.fetcher))));
   }
   // Now playing when a song starts; a play count and scrobble when it finishes.
   // `at` is when the play finished (epoch ms), for plays that waited while the server was away.
@@ -968,12 +970,11 @@ export class SubsonicClient {
     location.search = this.params(format === 'raw' ? { id, format } : { id, format, maxBitRate: String(kbps) }).toString();
     return location.href;
   }
-  playable(track: Track): PlayableTrack { return { track, location: this.streamLocation(track.id) }; }
   // The original file (format=raw), to keep on the desktop. The caller reads the body. Errors are
   // the connector's own: no failure carries the address, which carries credentials. Subsonic
   // failures arrive as a JSON or XML envelope with HTTP 200, so text of any kind is refused.
   async original(id: string, signal: AbortSignal): Promise<Response> {
-    const response = await (this.options.fetch ?? fetch)(this.streamLocation(id, 'raw'), { signal, redirect: 'error' })
+    const response = await this.fetcher(this.streamLocation(id, 'raw'), { signal, redirect: 'error' })
       .catch(error => { throw signal.aborted ? new ServerError('Keeping was stopped.') : fetchFailure(error); });
     const text = `Server returned HTTP ${response.status}. Check the server address and reverse proxy settings.`;
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
@@ -1075,7 +1076,7 @@ export class SubsonicClient {
 // Where to sign in: `ready` with the connection to use, or `plain-http` when an address typed
 // without a scheme answered only over HTTP. Nothing is signed in to then: the caller asks the
 // person, and connects again to `url`, with http:// written out, if they agree.
-export type ServerAddress = { type: 'ready'; connection: Connection } | Extract<ConnectOutcome, { type: 'plain-http' }>;
+type ServerAddress = { type: 'ready'; connection: Connection } | Extract<ConnectOutcome, { type: 'plain-http' }>;
 
 // The address to sign in at: as typed, or, typed without a scheme, HTTPS where a server answers.
 // That's asked without credentials, so the password only goes to an address that answered. An

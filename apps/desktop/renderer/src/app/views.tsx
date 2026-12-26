@@ -5,7 +5,7 @@ import type { RadioStation } from '../../../../../packages/core/contracts';
 import { isStation, stationTrack } from '../../../../../packages/core/stations';
 import { sinkSentence } from '../../../../../packages/core/sinks';
 import { addedRuns } from '../../../../../packages/core/autoplay';
-import { api, cachedGenreCovers, drop, load, onInvalidate, onLibraryReset, playlistEditor, subscribeGenreCovers, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView } from './library';
+import { api, cachedGenreCovers, drop, load, onInvalidate, onLibraryReset, playlistEditor, subscribeGenreCovers, useKept, useLibraryEpoch, usePlaylist, useResource, type PlaylistView, invalidate } from './library';
 import { buildMixes, knownDecades, libraryDecades, mixById, mixTracks, type Mix } from './mixes';
 import { current, outputDescription, player, playRequests, usePlayer } from './player';
 import { isStarred, setStarred, useFavoritesVersion } from './favorites';
@@ -22,13 +22,11 @@ import { Lyrics } from './lyrics';
 import { discPlaces, TrackTable, type Mover, type TrackGroup } from './TrackTable';
 import { Cover, Glyph, kHz, length, plural, shuffled, splitTitle, Status, Wave } from './ui';
 import { KeySettings } from './commands/KeySettings';
-import { ExtensionsSettings } from './extensions';
-import { ExtensionSections } from './extensions';
+import { ExtensionsSettings, ExtensionSections } from './extensions';
 import { ThemeSettings } from './theme/ThemeSettings';
 import { nameColour } from './palette';
 import { ArtistRoom, hasNoPicture, isPlain, LeadRoom, noPicture, pictureUrl, type Seen, SleeveRoom, sleevesOf, StripRoom, StripSleeve } from './artistRoom';
 import { RatingStars, ratingOf } from './ratings';
-import { invalidate } from './library';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronRight, List, MoreHorizontal, Plus, Radio as RadioIcon, Shuffle as ShuffleIcon } from 'lucide-react';
 import type { SearchOptions, SearchResults } from '../../../../../packages/core/contracts';
@@ -243,7 +241,7 @@ export function Records() {
   </div>;
 }
 
-export function yearSections(albums: readonly Album[], type: AlbumListType): { year: number | null; albums: Album[] }[] | null {
+function yearSections(albums: readonly Album[], type: AlbumListType): { year: number | null; albums: Album[] }[] | null {
   if (type !== 'byYear' || !albums.some(a => a.year)) return null;
   const groups: { year: number | null; albums: Album[] }[] = [];
   for (const album of albums) {
@@ -258,7 +256,7 @@ export function yearSections(albums: readonly Album[], type: AlbumListType): { y
 // Grids past this size render only the rows near the viewport.
 const WINDOWED = 48;
 let lastGrid: { columns: number; stride: number } | null = null;
-export function AlbumGrid({ albums, cols, sub = 'artist', wideSingle = false }: {
+function AlbumGrid({ albums, cols, sub = 'artist', wideSingle = false }: {
   albums: Album[]; cols?: number; sub?: 'artist' | 'year'; wideSingle?: boolean;
 }) {
   const nowAlbum = usePlayer(s => current(s)?.albumId);

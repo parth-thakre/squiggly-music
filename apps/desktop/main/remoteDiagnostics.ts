@@ -31,7 +31,7 @@ declare const __SQUIGGLY_DIAG_BUILD__: Record<string, unknown> | undefined;
 
 // Added to the window titles and the tray's tooltip while diagnostics are on. The window shows
 // its own marker too (App.tsx), which opens the setting.
-export const TITLE_SUFFIX = ' — Beta · sends diagnostics';
+const TITLE_SUFFIX = ' — Beta · sends diagnostics';
 const SECRET_PARAMS = ['u', 't', 's', 'p', 'apiKey', 'token', 'password'];
 // A parameter after ? & or ; (or their percent-encoded forms, for a URL inside a URL), up to the
 // next separator. The name and = stay so the log still shows which parameter was there.
@@ -39,29 +39,28 @@ const PARAMS = new RegExp(`((?:[?&;]|%3F|%26)(?:${SECRET_PARAMS.join('|')})(?:=|
 
 // Removes credential query parameter values, then every known secret (the password as typed and
 // URL-encoded). Applied to every string an event carries.
-export function scrub(text: string, secrets: Iterable<string> = []): string {
+function scrub(text: string, secrets: Iterable<string> = []): string {
   let out = text.replace(PARAMS, (_match, key: string, value: string) => value ? `${key}***` : key);
   for (const secret of secrets) if (secret) out = out.split(secret).join('***');
   return out;
 }
 
-export interface DiagnosticEvent { t: string; seq: number; session: string; kind: string; [key: string]: unknown }
-export interface DiagnosticsSource {
+interface DiagnosticEvent { t: string; seq: number; session: string; kind: string; [key: string]: unknown }
+interface DiagnosticsSource {
   snapshot(): AppSnapshot;
   // The saved output device setting, which may differ from what the engine reports.
   outputDevice(): string;
   exclusiveOutput(): boolean;
 }
-export interface DiagnosticsOptions {
+interface DiagnosticsOptions {
   url: string;
   token: string;
-  fetch?: typeof fetch;
-  flushMs?: number;
-  heartbeatMs?: number;
-  maxQueue?: number;
-  maxFileBytes?: number;
 }
 
+const FLUSH_MS = 2000;
+const HEARTBEAT_MS = 5000;
+const MAX_QUEUE = 5000;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_STRING = 8000;
 const BATCH = 500;
 // Lines waiting for the local file (only before userData is known, or between writes).
@@ -89,15 +88,10 @@ function sendError(error: unknown) {
   return reason ? `${error.message} (${reason})` : error.message;
 }
 
-export class RemoteDiagnostics {
+class RemoteDiagnostics {
   readonly enabled: boolean;
   private readonly url: string;
   private readonly token: string;
-  private readonly fetch: typeof fetch;
-  private readonly flushMs: number;
-  private readonly heartbeatMs: number;
-  private readonly maxQueue: number;
-  private readonly maxFileBytes: number;
   readonly session = randomBytes(6).toString('hex');
   private seq = 0;
   private secrets = new Set<string>();
@@ -145,11 +139,6 @@ export class RemoteDiagnostics {
   constructor(options: DiagnosticsOptions) {
     this.url = options.url; this.token = options.token;
     this.enabled = Boolean(options.url && options.token);
-    this.fetch = options.fetch ?? globalThis.fetch.bind(globalThis);
-    this.flushMs = options.flushMs ?? 2000;
-    this.heartbeatMs = options.heartbeatMs ?? 5000;
-    this.maxQueue = options.maxQueue ?? 5000;
-    this.maxFileBytes = options.maxFileBytes ?? 20 * 1024 * 1024;
   }
 
   // Whether this build has diagnostics and the switch is on.
@@ -210,7 +199,7 @@ export class RemoteDiagnostics {
     const base = { t: new Date().toISOString(), seq: ++this.seq, session: this.session, kind };
     const event = Object.assign({ ...base }, this.clean(data) as Record<string, unknown>, base) as DiagnosticEvent;
     this.queue.push(event);
-    if (this.queue.length > this.maxQueue) { const over = this.queue.length - this.maxQueue; this.queue.splice(0, over); this.dropped += over; }
+    if (this.queue.length > MAX_QUEUE) { const over = this.queue.length - MAX_QUEUE; this.queue.splice(0, over); this.dropped += over; }
     let line: string;
     try { line = JSON.stringify(event); } catch { line = JSON.stringify({ ...base, unserializable: true }); }
     this.lines.push(line);
@@ -265,7 +254,7 @@ export class RemoteDiagnostics {
     while (this.queue.length && this.active) {
       const batch = this.queue.splice(0, BATCH);
       try {
-        const response = await this.fetch(this.url, {
+        const response = await fetch(this.url, {
           method: 'POST', body: JSON.stringify(batch), signal: AbortSignal.timeout(5000),
           headers: { 'content-type': 'application/json', authorization: `Bearer ${this.token}` },
         });
@@ -276,7 +265,7 @@ export class RemoteDiagnostics {
         if (!this.active) return sent;
         // Back to the front, oldest first, within the bound.
         this.queue.unshift(...batch);
-        if (this.queue.length > this.maxQueue) { const over = this.queue.length - this.maxQueue; this.queue.splice(0, over); this.dropped += over; }
+        if (this.queue.length > MAX_QUEUE) { const over = this.queue.length - MAX_QUEUE; this.queue.splice(0, over); this.dropped += over; }
         if (!this.failures) this.offlineSince = Date.now();
         this.failures++;
         this.lastError = sendError(error);
@@ -298,7 +287,7 @@ export class RemoteDiagnostics {
     if (!this.directory) return null;
     const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     if (!this.file || this.file.day !== day) this.file = this.open(day, 1);
-    while (this.file.bytes > 0 && this.file.bytes + bytes > this.maxFileBytes) this.file = this.open(day, this.file.part + 1);
+    while (this.file.bytes > 0 && this.file.bytes + bytes > MAX_FILE_BYTES) this.file = this.open(day, this.file.part + 1);
     this.file.bytes += bytes;
     return this.file.path;
   }
@@ -368,8 +357,8 @@ export class RemoteDiagnostics {
     this.installEarly();
     this.setActive(active);
     const every = (ms: number, run: () => void) => { const timer = setInterval(() => { try { run(); } catch { /* Keep going. */ } }, ms); timer.unref?.(); this.timers.push(timer); };
-    every(this.flushMs, () => { if (this.active) void this.flush(); });
-    every(this.heartbeatMs, () => this.heartbeat());
+    every(FLUSH_MS, () => { if (this.active) void this.flush(); });
+    every(HEARTBEAT_MS, () => this.heartbeat());
     every(60_000, () => this.ipcCounts());
     // Diagnostics must never stop the app starting.
     try {
@@ -409,9 +398,9 @@ export class RemoteDiagnostics {
       const file = this.target(0);
       this.event('diag.note', {
         message: file
-          ? `Beta with diagnostics. Every event is also appended to ${file} (a new remote-YYYYMMDD[-N].ndjson each day or past ${Math.round(this.maxFileBytes / 1048576)} MB).`
+          ? `Beta with diagnostics. Every event is also appended to ${file} (a new remote-YYYYMMDD[-N].ndjson each day or past ${Math.round(MAX_FILE_BYTES / 1048576)} MB).`
           : 'Beta with diagnostics. No local copy: the diagnostics folder could not be created.',
-        file, collector, flushMs: this.flushMs, heartbeatMs: this.heartbeatMs, maxQueue: this.maxQueue,
+        file, collector, flushMs: FLUSH_MS, heartbeatMs: HEARTBEAT_MS, maxQueue: MAX_QUEUE,
       }, true);
       void app.getGPUInfo('basic').then(info => this.event('gpu.info', { info }), error => this.event('gpu.info', { error: errorFields(error) }));
       this.heartbeat();

@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react';
 // They belong to the account that made them: stored with its server and username, shown to
 // no other, and forgotten when it signs out.
 const STORAGE = 'squiggly.searches';
-export const RECENT_SEARCHES = 8;
+const RECENT_SEARCHES = 8;
 const MAX_LENGTH = 256;
 
 // Who is signed in (server address and username), or null when no one is.
@@ -39,7 +39,7 @@ if (typeof addEventListener === 'function') addEventListener('storage', event =>
   recent = read(); listeners.forEach(listener => listener());
 });
 
-export const recentSearches = () => recent ??= read();
+const recentSearches = () => recent ??= read();
 export function rememberSearch(query: string) {
   const text = query.trim().slice(0, MAX_LENGTH);
   if (!text || !account) return;

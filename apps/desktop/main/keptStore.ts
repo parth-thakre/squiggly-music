@@ -20,6 +20,7 @@ import { writeAtomic } from './store';
 // A song's or cover's file name: the writer's alone. Readers take names from the index only.
 export const keptFileName = (prefix: 's' | 'c', id: string, ext: string) =>
   `${prefix}-${createHash('sha256').update(id, 'utf8').digest('hex').slice(0, 32)}.${ext}`;
+const DEBOUNCE_MS = 2000;
 const INDEX = 'index.json';
 const BROKEN = 'index.broken.json';
 const temporary = /^index\.json\.\d+\.tmp$/;
@@ -40,15 +41,8 @@ export class KeptStore {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastWrite = 0;
   private writes: Promise<void> = Promise.resolve();
-  private readonly unlink: (path: string) => Promise<void>;
-  private readonly now: () => number;
 
-  constructor(readonly dir: string, options: { unlink?: (path: string) => Promise<void>; now?: () => number; debounceMs?: number } = {}) {
-    this.unlink = options.unlink ?? unlink;
-    this.now = options.now ?? Date.now;
-    this.debounceMs = options.debounceMs ?? 2000;
-  }
-  private readonly debounceMs: number;
+  constructor(readonly dir: string) {}
 
   get account() { return this.index.account; }
   get songCount() { return Object.keys(this.index.songs).length; }
@@ -129,7 +123,7 @@ export class KeptStore {
     const names = await readdir(this.dir).catch(() => [] as string[]);
     await Promise.all(names.map(async name => {
       const stray = name.endsWith('.part') ? KEPT_FILE.test(name.slice(0, -5)) : temporary.test(name) || (KEPT_FILE.test(name) && !named.has(name));
-      if (stray) await this.unlink(join(this.dir, name)).catch(() => undefined);
+      if (stray) await unlink(join(this.dir, name)).catch(() => undefined);
     }));
   }
 
@@ -149,7 +143,6 @@ export class KeptStore {
     return null;
   }
   has(trackId: string) { return trackId in this.index.songs; }
-  song(trackId: string): KeptSong | undefined { return this.index.songs[trackId]; }
   track(trackId: string): Track | undefined { return this.index.songs[trackId]?.track; }
   presentIds() { return Object.keys(this.index.songs); }
   coverFile(coverArt: string): { path: string; type: CoverType } | null {
@@ -165,7 +158,6 @@ export class KeptStore {
   hasCover(coverArt: string) { return coverArt in this.index.covers; }
 
   record(kind: KeepKind, id: string) { return this.index.containers.find(c => c.kind === kind && c.id === id); }
-  records() { return this.index.containers; }
   summary(record: KeptContainerRecord): KeptContainer {
     let present = 0, bytes = 0;
     for (const trackId of record.trackIds) { const song = this.index.songs[trackId]; if (song) { present++; bytes += song.bytes; } }
@@ -187,7 +179,7 @@ export class KeptStore {
   // A whole, synced file under its final name becomes an entry.
   addSong(track: Track, file: string, bytes: number) {
     const previous = this.index.songs[track.id];
-    const song = { track, file, bytes, keptAt: this.now() };
+    const song = { track, file, bytes, keptAt: Date.now() };
     this.index.songs[track.id] = song;
     this.usedBytes += bytes - (previous?.bytes ?? 0);
     this.indexBytes += jsonBytes(song) + track.id.length + 8;
@@ -196,7 +188,7 @@ export class KeptStore {
   }
   addCover(coverArt: string, file: string, bytes: number, type: CoverType) {
     const previous = this.index.covers[coverArt];
-    this.index.covers[coverArt] = { file, bytes, type, keptAt: this.now() };
+    this.index.covers[coverArt] = { file, bytes, type, keptAt: Date.now() };
     this.usedBytes += bytes - (previous?.bytes ?? 0);
     this.indexBytes += 120 + coverArt.length;
     this.revision++;
@@ -229,14 +221,14 @@ export class KeptStore {
   }
   // Kept songs belong to one account. The same one does nothing; the first is adopted; another
   // forgets everything.
-  async bind(key: string, keep: ReadonlySet<string> = new Set()) {
+  async bind(key: string) {
     if (this.index.account === key) return;
     if (this.index.account === null) { this.index.account = key; await this.write(); return; }
     this.index = emptyIndex(key);
     this.recount();
     this.revision++;
     await this.write();
-    await this.sweep(keep);
+    await this.sweep();
   }
   // Takes back an entry that was forgotten while its file was still in use, when its file is unchanged.
   reclaim(orphan: Orphan): boolean {
@@ -274,7 +266,7 @@ export class KeptStore {
   async remove(orphans: readonly Orphan[]) {
     await Promise.all(orphans.map(async orphan => {
       const path = this.resolveFile(orphan.file);
-      if (path && !this.named(orphan.file)) await this.unlink(path).catch(() => undefined);
+      if (path && !this.named(orphan.file)) await unlink(path).catch(() => undefined);
     }));
   }
   private named(file: string) {
@@ -285,7 +277,7 @@ export class KeptStore {
   markDirty() {
     this.dirty = true;
     if (this.timer) return;
-    const wait = Math.max(0, this.lastWrite + this.debounceMs - this.now());
+    const wait = Math.max(0, this.lastWrite + DEBOUNCE_MS - Date.now());
     this.timer = setTimeout(() => { this.timer = null; if (this.dirty) void this.write().catch(() => undefined); }, wait);
   }
   // Writes now if anything changed since the last write.
@@ -299,7 +291,7 @@ export class KeptStore {
     this.dirty = false;
     const text = `${JSON.stringify(this.index)}\n`;
     this.indexBytes = Buffer.byteLength(text);
-    this.lastWrite = this.now();
+    this.lastWrite = Date.now();
     const write = this.writes.then(() => writeAtomic(join(this.dir, INDEX), text, { durable: true }));
     this.writes = write.catch(() => { this.dirty = true; });
     return write;

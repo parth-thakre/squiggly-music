@@ -84,7 +84,7 @@ import { ConnectionSchema, IdSchema } from '../packages/core/validation';
 // Audio and image elements load cover and stream same-origin, so the cookie rides along.
 // Writes (playlist edits, reportPlay, saveQueue) reach the connected account. `lyrics` contacts
 // LRCLIB only when the browser passes lookup=true as its second argument.
-export const notConnected = 'Not connected to a server. Connect from the page.';
+const notConnected = 'Not connected to a server. Connect from the page.';
 const signInRequired = 'Sign in to use this library.';
 const minimumPasswordLength = 12;
 const cookieName = 'squiggly_session';
@@ -101,29 +101,15 @@ const maxTrackedAddresses = 10_000;
 // are taken, the one idle longest makes room if it has sat unused for `connectionInUse`;
 // otherwise connecting waits, so one signed-in page can't push everyone else's out.
 const connectionCookie = 'squiggly-connection';
-export const maxConnections = 32;
-export const connectionIdle = 24 * 60 * 60 * 1000;
-export const connectionInUse = 10 * 60 * 1000;
-export const connectFailed = 'Could not connect. Check the address, username, and password.';
-export const connectionsFull = 'The host has too many connections open. Try again later.';
-
-export interface PreviewOptions {
-  /** Defaults to process.env. */
-  env?: NodeJS.ProcessEnv;
-  /** Tests substitute a connector; by default one is built from the environment. */
-  client?: SubsonicClient | null;
-  /** Builds the connector for an address a page connects to. Tests substitute one. */
-  connector?: (connection: Connection) => SubsonicClient;
-  now?: () => number;
-  /** Where the station relay may connect. Tests let their local stations through; by default only public addresses. */
-  stationAddress?: (address: string) => boolean;
-}
+const maxConnections = 32;
+const connectionIdle = 24 * 60 * 60 * 1000;
+const connectionInUse = 10 * 60 * 1000;
+const connectFailed = 'Could not connect. Check the address, username, and password.';
+const connectionsFull = 'The host has too many connections open. Try again later.';
 
 const newClient = (connection: Connection) => new SubsonicClient(connection, new Metrics());
-function createClient(env: NodeJS.ProcessEnv) {
-  const url = env.SQUIGGLY_PREVIEW_NAVIDROME_URL;
-  const username = env.SQUIGGLY_PREVIEW_NAVIDROME_USER;
-  const password = env.SQUIGGLY_PREVIEW_NAVIDROME_PASSWORD;
+function createClient() {
+  const { SQUIGGLY_PREVIEW_NAVIDROME_URL: url, SQUIGGLY_PREVIEW_NAVIDROME_USER: username, SQUIGGLY_PREVIEW_NAVIDROME_PASSWORD: password } = process.env;
   if (!url || !username || !password) return null;
   try { return newClient({ url, username, password }); }
   catch { return null; }
@@ -138,13 +124,13 @@ const header = (request: IncomingMessage, name: string) => {
   return Array.isArray(value) ? value[0] : value;
 };
 
-export function isLoopbackAddress(address: string | undefined) {
+function isLoopbackAddress(address: string | undefined) {
   if (!address) return false;
   const plain = address.replace(/^\[|\]$/g, '').replace(/^::ffff:/i, '');
   return plain === '::1' || (isIP(plain) === 4 && plain.startsWith('127.'));
 }
 // Vite's `host`: undefined or false means localhost, true means every interface.
-export function isLoopbackHost(host: string | boolean | undefined) {
+function isLoopbackHost(host: string | boolean | undefined) {
   if (host === undefined || host === false) return true;
   return typeof host === 'string' && (host === 'localhost' || isLoopbackAddress(host));
 }
@@ -187,20 +173,20 @@ async function readBody(request: IncomingMessage, limit: number) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function createBackoff(now: () => number) {
+function createBackoff() {
   const failures = new Map<string, { count: number; last: number; until: number }>();
   const prune = () => {
-    const time = now();
+    const time = Date.now();
     for (const [key, record] of failures) if (time - record.last > failureMemory && record.until <= time) failures.delete(key);
   };
   return {
     retryAfter(request: IncomingMessage) {
       const record = failures.get(clientAddress(request));
-      return record && record.until > now() ? Math.ceil((record.until - now()) / 1000) : 0;
+      return record && record.until > Date.now() ? Math.ceil((record.until - Date.now()) / 1000) : 0;
     },
     fail(request: IncomingMessage) {
       const address = clientAddress(request);
-      const time = now();
+      const time = Date.now();
       const previous = failures.get(address);
       const count = previous && time - previous.last <= failureMemory ? previous.count + 1 : 1;
       if (!previous && failures.size >= maxTrackedAddresses) {
@@ -214,11 +200,11 @@ function createBackoff(now: () => number) {
 }
 type Backoff = ReturnType<typeof createBackoff>;
 
-function createAuth(password: string, now: () => number) {
+function createAuth(password: string) {
   const secret = digest(password);
   // Keyed by a hash of the token, so the map never holds a usable cookie value.
   const sessions = new Map<string, number>();
-  const backoff = createBackoff(now);
+  const backoff = createBackoff();
   const tokens = (request: IncomingMessage) => (request.headers.cookie ?? '').split(';')
     .map(part => part.trim().split('='))
     .filter(([name, value]) => name === cookieName && !!value && /^[\w-]{43}$/.test(value))
@@ -226,7 +212,7 @@ function createAuth(password: string, now: () => number) {
   const cookie = (request: IncomingMessage, value: string, maxAge: number) =>
     `${cookieName}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure(request) ? '; Secure' : ''}`;
   const prune = () => {
-    const time = now();
+    const time = Date.now();
     for (const [key, expires] of sessions) if (expires <= time) sessions.delete(key);
   };
   return {
@@ -236,8 +222,8 @@ function createAuth(password: string, now: () => number) {
         const key = digest(token).toString('hex');
         const expires = sessions.get(key);
         if (expires === undefined) continue;
-        if (expires <= now()) { sessions.delete(key); continue; }
-        sessions.set(key, now() + sessionLifetime);
+        if (expires <= Date.now()) { sessions.delete(key); continue; }
+        sessions.set(key, Date.now() + sessionLifetime);
         return token;
       }
       return null;
@@ -248,7 +234,7 @@ function createAuth(password: string, now: () => number) {
     // Whether a session found earlier still stands (not signed out or expired since).
     live(token: string) {
       const expires = sessions.get(digest(token).toString('hex'));
-      return expires !== undefined && expires > now();
+      return expires !== undefined && expires > Date.now();
     },
     retryAfter: backoff.retryAfter,
     // Compares digests so neither length nor content leaks through timing.
@@ -261,7 +247,7 @@ function createAuth(password: string, now: () => number) {
       if (sessions.size >= maxSessions) prune();
       if (sessions.size >= maxSessions) sessions.delete(sessions.keys().next().value!);
       const token = randomBytes(32).toString('base64url');
-      sessions.set(digest(token).toString('hex'), now() + sessionLifetime);
+      sessions.set(digest(token).toString('hex'), Date.now() + sessionLifetime);
       response.setHeader('set-cookie', cookie(request, token, sessionLifetime / 1000));
     },
     // The session's key, which the connection it made is kept under.
@@ -274,19 +260,10 @@ function createAuth(password: string, now: () => number) {
 }
 type Auth = ReturnType<typeof createAuth>;
 
-// A plain HTTP server is named with its scheme, since nothing sent to it is encrypted (as the
-// desktop names it).
-function hostName(client: SubsonicClient) {
-  try {
-    const address = new URL(client.baseUrl);
-    return `${address.protocol === 'http:' ? 'http://' : ''}${address.host}`;
-  } catch { return null; }
-}
-
 // Each browser's own connector, found by the `squiggly-connection` cookie. Keyed by a hash of the
 // id, as sessions are, and kept in order of use so the first entry is the one idle longest.
 // `owner` is the page session that made it (null without a password), which keeps one.
-function createConnections(now: () => number) {
+function createConnections() {
   const connections = new Map<string, { client: SubsonicClient; serverName: string; used: number; owner: string | null }>();
   const values = (request: IncomingMessage) => (request.headers.cookie ?? '').split(';')
     .map(part => part.trim().split('='))
@@ -296,7 +273,7 @@ function createConnections(now: () => number) {
   const cookie = (request: IncomingMessage, value: string, maxAge: number) =>
     `${connectionCookie}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure(request) ? '; Secure' : ''}`;
   const prune = () => {
-    const time = now();
+    const time = Date.now();
     for (const [key, entry] of connections) if (time - entry.used >= connectionIdle) connections.delete(key);
   };
   // This browser's connection and its page session's, which a new one replaces.
@@ -308,7 +285,7 @@ function createConnections(now: () => number) {
     prune();
     if (connections.size < maxConnections || own(request, owner).length) return true;
     const [, oldest] = connections.entries().next().value!;
-    return now() - oldest.used >= connectionInUse;
+    return Date.now() - oldest.used >= connectionInUse;
   };
   return {
     room,
@@ -318,7 +295,7 @@ function createConnections(now: () => number) {
       for (const key of ids(request)) {
         const entry = connections.get(key);
         if (!entry) continue;
-        entry.used = now();
+        entry.used = Date.now();
         connections.delete(key); connections.set(key, entry);
         return entry;
       }
@@ -330,7 +307,7 @@ function createConnections(now: () => number) {
       for (const key of own(request, owner)) connections.delete(key);
       if (connections.size >= maxConnections) connections.delete(connections.keys().next().value!);
       const id = randomBytes(32).toString('hex');
-      connections.set(digest(id).toString('hex'), { client, serverName, used: now(), owner });
+      connections.set(digest(id).toString('hex'), { client, serverName, used: Date.now(), owner });
       response.setHeader('set-cookie', cookie(request, id, sessionLifetime / 1000));
       return true;
     },
@@ -357,7 +334,7 @@ type Connections = ReturnType<typeof createConnections>;
 // wrong, the server didn't answer, or it isn't a server at all, and failures back off as page
 // sign-in does. A success doesn't reset the count: a server of one's own in between would
 // otherwise make guessing another's password free.
-async function handleConnect(connections: Connections, backoff: Backoff, connector: (connection: Connection) => SubsonicClient, owner: string | null, live: () => boolean, request: IncomingMessage, response: ServerResponse) {
+async function handleConnect(connections: Connections, backoff: Backoff, owner: string | null, live: () => boolean, request: IncomingMessage, response: ServerResponse) {
   if (request.method !== 'POST') return json(response, 405, { ok: false, error: 'Use POST.' });
   if (!jsonRequest(request) || !sameOrigin(request)) return json(response, 403, { ok: false, error: 'Cross-origin or non-JSON request refused.' });
   const wait = backoff.retryAfter(request);
@@ -373,12 +350,12 @@ async function handleConnect(connections: Connections, backoff: Backoff, connect
   // Asked before the server is, so a full host never checks a login it wouldn't keep.
   if (!connections.room(request, owner)) return json(response, 503, { ok: false, error: connectionsFull });
   const attempt = await Effect.runPromise(Effect.either(Effect.gen(function* () {
-    const address = yield* resolveServerAddress(typed.right, connector);
+    const address = yield* resolveServerAddress(typed.right, newClient);
     // Only plain HTTP answered, asked without the login: nothing is connected until the page
     // asks the person and connects again to the http:// address.
     if (address.type === 'plain-http') return address;
     // The address check's own message (a bad address says how), not Effect's generic one.
-    const client = yield* Effect.try({ try: () => connector(address.connection), catch: error => error instanceof Error ? error : new Error('Check the server address.') });
+    const client = yield* Effect.try({ try: () => newClient(address.connection), catch: error => error instanceof Error ? error : new Error('Check the server address.') });
     const info = yield* client.ping();
     return { type: 'ready' as const, client, info };
   })));
@@ -386,8 +363,7 @@ async function handleConnect(connections: Connections, backoff: Backoff, connect
   if (!live()) return json(response, 401, { ok: false, error: signInRequired });
   if (attempt.right.type === 'plain-http') return json(response, 200, { ok: true, value: { type: 'plain-http', url: attempt.right.url } });
   const { client, info } = attempt.right;
-  const host = hostName(client);
-  const serverName = host ? `${info.name} (${host})` : info.name;
+  const serverName = client.hostName(info.name);
   if (!connections.add(request, response, client, serverName, owner)) return json(response, 503, { ok: false, error: connectionsFull });
   json(response, 200, { ok: true, value: { serverName } });
 }
@@ -558,31 +534,30 @@ for (const [network, prefix] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0',
 // Unspecified, loopback and IPv4-compatible, unique local, link-local, site-local, multicast.
 // BlockList checks IPv4-mapped addresses (::ffff:10.0.0.1) against the IPv4 networks itself.
 for (const [network, prefix] of [['::', 96], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]] as const) localNetworks.addSubnet(network, prefix, 'ipv6');
-export function publicAddress(address: string) {
+function publicAddress(address: string) {
   const family = isIP(address);
   return family !== 0 && !localNetworks.check(address, family === 4 ? 'ipv4' : 'ipv6');
 }
 const notPublic = () => Object.assign(new Error('The station is not at a public address.'), { code: 'EACCES' });
-// Resolves as usual, then refuses the lot if any answer isn't allowed.
-const checkedLookup = (allowed: (address: string) => boolean): LookupFunction => (hostname, options, callback) => {
+// Resolves as usual, then refuses the lot if any answer isn't public.
+const checkedLookup: LookupFunction = (hostname, options, callback) => {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error, '');
-    if (!addresses.length || addresses.some(({ address }) => !allowed(address))) return callback(notPublic(), '');
+    if (!addresses.length || addresses.some(({ address }) => !publicAddress(address))) return callback(notPublic(), '');
     if (options.all) return callback(null, addresses);
     callback(null, addresses[0].address, addresses[0].family);
   });
 };
-export async function openStation(location: string, allowed: (address: string) => boolean, signal: AbortSignal): Promise<IncomingMessage> {
-  const lookup = checkedLookup(allowed);
+async function openStation(location: string, signal: AbortSignal): Promise<IncomingMessage> {
   let url = new URL(location);
   for (let hop = 0; ; hop++) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('The station is not at a web address.');
     // An address written as one is connected to without a lookup, so it's checked here.
     const host = url.hostname.replace(/^\[|\]$/g, '');
-    if (isIP(host) && !allowed(host)) throw notPublic();
+    if (isIP(host) && !publicAddress(host)) throw notPublic();
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     // A connection of its own (agent: false), never a pooled socket opened without the check.
-    const upstream = await new Promise<IncomingMessage>((resolve, reject) => { send(url, { signal, lookup, agent: false }, resolve).on('error', reject).end(); });
+    const upstream = await new Promise<IncomingMessage>((resolve, reject) => { send(url, { signal, lookup: checkedLookup, agent: false }, resolve).on('error', reject).end(); });
     const next = upstream.headers.location;
     if (!upstream.statusCode || upstream.statusCode < 300 || upstream.statusCode > 399 || !next) return upstream;
     upstream.destroy();
@@ -592,14 +567,14 @@ export async function openStation(location: string, allowed: (address: string) =
 }
 // When each server last listed its stations for an unknown id. Kept per server, since each page
 // may use its own; a browser asking for unknown stations never holds back another's.
-interface StationRelay { allowed: (address: string) => boolean; listedAt: WeakMap<SubsonicClient, number>; now: () => number }
-async function sendStation(client: SubsonicClient, request: IncomingMessage, response: ServerResponse, searchParams: URLSearchParams, relay: StationRelay) {
+const stationsListedAt = new WeakMap<SubsonicClient, number>();
+async function sendStation(client: SubsonicClient, request: IncomingMessage, response: ServerResponse, searchParams: URLSearchParams) {
   const id = searchParams.get('id') ?? '';
   if (!Schema.is(IdSchema)(id)) return json(response, 404, { ok: false, error: 'This station is not available.' });
   let location = client.knownStationLocation(id);
   if (!location) {
-    if (relay.now() - (relay.listedAt.get(client) ?? -Infinity) < stationListInterval) return json(response, 404, { ok: false, error: missingStation });
-    relay.listedAt.set(client, relay.now());
+    if (Date.now() - (stationsListedAt.get(client) ?? -Infinity) < stationListInterval) return json(response, 404, { ok: false, error: missingStation });
+    stationsListedAt.set(client, Date.now());
     const found = await Effect.runPromise(Effect.either(client.stationLocation(id)));
     if (Either.isLeft(found)) return json(response, 404, { ok: false, error: found.left.message });
     location = found.right;
@@ -609,7 +584,7 @@ async function sendStation(client: SubsonicClient, request: IncomingMessage, res
   // Fifteen seconds to answer; the stream itself has no end.
   const timer = setTimeout(() => controller.abort(), 15_000);
   let upstream: IncomingMessage;
-  try { upstream = await openStation(location, relay.allowed, controller.signal); }
+  try { upstream = await openStation(location, controller.signal); }
   catch { return json(response, 502, { ok: false, error: 'The station did not answer.' }); }
   finally { clearTimeout(timer); }
   const status = upstream.statusCode ?? 0;
@@ -627,7 +602,7 @@ async function sendStation(client: SubsonicClient, request: IncomingMessage, res
 }
 
 // Why /api must stay closed on this bind, or null when it may serve.
-export function refusal(host: string | boolean | undefined, password: string | undefined) {
+function refusal(host: string | boolean | undefined, password: string | undefined) {
   if (password !== undefined && password.length < minimumPasswordLength) return `SQUIGGLY_WEB_PASSWORD must be at least ${minimumPasswordLength} characters.`;
   if (password === undefined && !isLoopbackHost(host)) return `Set SQUIGGLY_WEB_PASSWORD (${minimumPasswordLength} or more characters) to serve this library beyond 127.0.0.1.`;
   return null;
@@ -638,13 +613,13 @@ interface HostedServer {
   config?: { server?: { host?: string | boolean }; preview?: { host?: string | boolean }; logger?: { error(message: string): void } };
 }
 
-export function navidromePreview({ env = process.env, client = createClient(env), connector = newClient, now = Date.now, stationAddress = publicAddress }: PreviewOptions = {}): Plugin {
-  const password = env.SQUIGGLY_WEB_PASSWORD || undefined;
-  const auth = password && password.length >= minimumPasswordLength ? createAuth(password, now) : null;
-  const relay: StationRelay = { allowed: stationAddress, listedAt: new WeakMap(), now };
-  const connections = createConnections(now);
-  const connectBackoff = createBackoff(now);
-  const configured = client && { client, serverName: hostName(client), pageConnection: false };
+export function navidromePreview(): Plugin {
+  const client = createClient();
+  const password = process.env.SQUIGGLY_WEB_PASSWORD || undefined;
+  const auth = password && password.length >= minimumPasswordLength ? createAuth(password) : null;
+  const connections = createConnections();
+  const connectBackoff = createBackoff();
+  const configured = client && { client, serverName: client.hostName(), pageConnection: false };
   // This browser's own connection, or else the environment's. A browser whose connection the host
   // has forgotten gets neither until it asks for the session again (which drops the cookie), so
   // its calls never land quietly on another account.
@@ -672,7 +647,7 @@ export function navidromePreview({ env = process.env, client = createClient(env)
         if (pathname === '/session') return await handleSession(auth, connections, serverFor, configured || null, request, response);
         const token = auth?.session(request) ?? null;
         if (auth && !token) return json(response, 401, { ok: false, error: signInRequired });
-        if (pathname === '/connect') return await handleConnect(connections, connectBackoff, connector, auth && token ? auth.owner(token) : null, () => !auth || !!token && auth.live(token), request, response);
+        if (pathname === '/connect') return await handleConnect(connections, connectBackoff, auth && token ? auth.owner(token) : null, () => !auth || !!token && auth.live(token), request, response);
         if (pathname === '/disconnect') {
           if (request.method !== 'POST') return json(response, 405, { ok: false, error: 'Use POST.' });
           if (!jsonRequest(request) || !sameOrigin(request)) return json(response, 403, { ok: false, error: 'Cross-origin or non-JSON request refused.' });
@@ -700,7 +675,7 @@ export function navidromePreview({ env = process.env, client = createClient(env)
         }
         if (pathname === '/station') {
           if (request.method !== 'GET' && request.method !== 'HEAD') return json(response, 405, { ok: false, error: 'Use GET.' });
-          return await sendStation(client, request, response, searchParams, relay);
+          return await sendStation(client, request, response, searchParams);
         }
         const method = pathname.slice(1);
         if (!isLibraryMethod(method)) return json(response, 404, { ok: false, error: 'Unknown library method.' });

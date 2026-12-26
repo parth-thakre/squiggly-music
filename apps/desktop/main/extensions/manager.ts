@@ -31,7 +31,7 @@ interface Loaded {
   watchers: Watchers | null;
 }
 
-export interface ManagerOptions {
+interface ManagerOptions {
   configDir: string;
   compile?: (entry: string, dir: string) => Promise<Bundle>;
   // Moves an extension's folder to the system trash. Without it, extensions can't be removed from the app.
