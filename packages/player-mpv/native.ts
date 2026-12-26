@@ -140,32 +140,37 @@ export class NativePlayer {
   // and loop-file's, which goes back to the start of a repeating song by seeking. outputFailed:
   // the entries that ended because the audio output wouldn't open, by mpv's playlist entry id
   // (null before client API 1.108).
-  drainEvents(): { error: string | null; shutdown: boolean; starts: number; seeks: number; outputFailed: { entry: number | null }[] } {
+  drainEvents(): { error: string | null; shutdown: boolean; starts: number; seeks: number; outputFailed: { entry: number | null }[]; more: boolean } {
     let error: string | null = null;
-    let starts = 0, seeks = 0;
+    let starts = 0, seeks = 0, more = true;
     const outputFailed: { entry: number | null }[] = [];
     // Limit work per tick even if a backend floods its event queue.
     for (let i = 0; i < 100; i++) {
       const pointer = this.waitEvent(this.handle, 0);
-      if (!pointer) break;
+      if (!pointer) { more = false; break; }
       const event = koffi.decode(pointer, MpvEvent) as { event_id: number; data: unknown };
-      if (event.event_id === 0) break;
-      if (event.event_id === 1) return { error, shutdown: true, starts, seeks, outputFailed };
+      if (event.event_id === 0) { more = false; break; }
+      if (event.event_id === 1) return { error, shutdown: true, starts, seeks, outputFailed, more };
       if (event.event_id === 6) {
         starts++;
-        if (this.awaiting !== null && Number(koffi.decode(event.data, 'int64_t')) === this.awaiting) this.awaiting = null;
+        if (this.awaiting !== null && event.data && Number(koffi.decode(event.data, 'int64_t')) === this.awaiting) this.awaiting = null;
       }
+      // The queue overflowed, so its start may be among the events lost.
+      if (event.event_id === 24) this.awaiting = null;
       if (event.event_id === 20) seeks++;
       if (event.event_id === 7 && event.data) {
         const end = koffi.decode(event.data, this.supportsStopKeepPlaylist ? EndFileEntry : EndFile) as { reason: number; error: number; playlist_entry_id?: number | bigint };
-        if (this.awaiting !== null && Number(end.playlist_entry_id) !== this.awaiting) continue;
+        if (this.awaiting !== null) {
+          if (Number(end.playlist_entry_id) !== this.awaiting) continue;
+          this.awaiting = null;
+        }
         if (end.reason === 4) error = playbackError(end.error);
         if (end.reason === 4 && end.error === AO_INIT_FAILED) {
           outputFailed.push({ entry: end.playlist_entry_id === undefined ? null : Number(end.playlist_entry_id) });
         }
       }
     }
-    return { error, shutdown: false, starts, seeks, outputFailed };
+    return { error, shutdown: false, starts, seeks, outputFailed, more };
   }
   devices(): AudioDevice[] {
     const count = Math.min(this.number('audio-device-list/count') ?? 0, 128);

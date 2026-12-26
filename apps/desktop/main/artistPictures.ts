@@ -54,7 +54,7 @@ export async function setArtistPicture(dir: string, name: string, from: string, 
   const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '');
   const trimmed = cleaned.slice(0, 120).replace(/[. ]+$/, '');
   const safe = artistKey(trimmed) === key ? trimmed : artistKey(cleaned) === key && cleaned.length <= 240 ? cleaned : key.slice(0, 240);
-  const reserved = /^(con|prn|aux|nul|(com|lpt)[\d¹²³])(\.|$)/i.test(safe);
+  const reserved = /^(con|prn|aux|nul|(com|lpt)[\d¹²³]) *(\.|$)/i.test(safe);
   if (artistKey(safe) !== key) throw new Error('This artist name is too long to save a picture under.');
   const dest = join(dir, (reserved ? '_' : '') + safe + extension);
   const staged = join(dir, `.tmp-${randomUUID()}${extension}`);
