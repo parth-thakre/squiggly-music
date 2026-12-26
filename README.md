@@ -7,7 +7,7 @@
 
 Squiggly plays your own music from Navidrome. It asks the server for the original files, plays them through libmpv, and tells you what it knows about the signal path and what it can't know. The window takes its colours from the record that's playing.
 
-It's early software. Windows, Linux, Android, and a browser version that works on phones. There's a macOS build too, untested on a real Mac. Website: [squiggly.psthl.com](https://squiggly.psthl.com).
+It's early software. Windows, Linux, Android, and a browser version that works on phones. There's a macOS build too, untested on a real Mac. Website: [squiggly.parththakre.com](https://squiggly.parththakre.com).
 
 ![Squiggly in use: a search for The Knife opens Shaking The Habitual, Play tints the window to the sleeve's pink and plum and opens the queue, and The Knife's name opens their artist page with Most played and their discography](docs/screenshots/demo.gif)
 

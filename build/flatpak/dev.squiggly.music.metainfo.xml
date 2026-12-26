@@ -14,7 +14,7 @@
     <p>This is the desktop app. Its audio plays through libmpv, built into this package without video, scripting, or disc support.</p>
   </description>
   <launchable type="desktop-id">dev.squiggly.music.desktop</launchable>
-  <url type="homepage">https://squiggly.psthl.com</url>
+  <url type="homepage">https://squiggly.parththakre.com</url>
   <url type="bugtracker">https://github.com/parth-thakre/squiggly-music/issues</url>
   <url type="vcs-browser">https://github.com/parth-thakre/squiggly-music</url>
   <screenshots>
