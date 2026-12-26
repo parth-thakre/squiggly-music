@@ -188,6 +188,8 @@ git push && gh release create "v$(node -p "require('./package.json').version")" 
 
 The notes start from `.github/release-notes-header.md` with `{{VERSION}}`, `{{TAG}}`, and `{{REPO}}` filled in; drop the attestation section, since locally built files have no GitHub attestation.
 
+Then publish the website, which doesn't update by itself: run `npm run build:site` and push the contents of `site/`, with `site/try/`, to `gh-pages` ([development.md](development.md#the-website)). Its download links follow the newest release, but its page and the app on it are whatever was last pushed.
+
 Before `npm run check`, add the new version to the top of `<releases>` in `build/flatpak/dev.squiggly.music.metainfo.xml`, with the release date, so the newest entry there matches `package.json`.
 
 With the workflow enabled again, pushing a `v*` tag runs `.github/workflows/release.yml` instead. It typechecks and builds. In parallel, it builds the Windows libmpv from `build/libmpv`, cached by the recipe's contents. Then it builds the Windows installer and portable exe with that libmpv, and the RPM, deb, and AppImage. It smoke-tests each package's runtime (the RPM installed, the deb and AppImage unpacked, all three on Fedora's `mpv-libs`) and stops if anything fails. Last, it writes `SHA256SUMS`, adds build provenance attestations, and publishes a GitHub release with the libmpv source bundle attached as `Squiggly-Music-<version>-libmpv-windows-x64-source.tar`. Versions with a hyphen, like `1.2.0-beta.1`, go out as prereleases.
