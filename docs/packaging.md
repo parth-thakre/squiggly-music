@@ -79,16 +79,18 @@ The library must be built for the app's CPU: the arm64 app needs Homebrew in `/o
 
 Homebrew's mpv is a full build (video, scripting, and more), licensed GPL-2.0-or-later and LGPL-2.1-or-later, not the audio-only LGPL build the Windows app ships. Squiggly doesn't distribute it: the user installs it and the audio host loads it at run time. The host still ignores any mpv config and scripts, so Homebrew's `etc/mpv` has no effect.
 
-### Unsigned
+### Signing and first launch
 
-The macOS apps aren't signed or notarized, like the Windows builds. Gatekeeper stops them the first time:
+Electron's fuse changes invalidate the Apple silicon framework's original signature. Sign the whole app after setting the fuses and before building the ZIP and blockmap. On a Mac, electron-builder signs ad hoc with `identity: "-"`. On Linux, `package-macos.mjs` registers `scripts/sign-macos.mjs` as the `afterSign` hook. It verifies the pinned rcodesign download and signs each bundle in place. The packaging and runtime checks look for the app and framework signature files on Linux and run `codesign --verify --deep --strict` on a Mac.
+
+Ad-hoc signing doesn't identify the developer. The app has no Developer ID or Apple notarization. If Gatekeeper can't verify the developer:
 
 - macOS 15 and later: open the app once, then choose Open Anyway in System Settings, Privacy & Security. Apple removed the Control-click way round in macOS 15.
 - macOS 14 and earlier: Control-click the app, choose Open, and confirm.
 
-Open Anyway is the way to prefer. If macOS instead says the app is damaged and offers no Open Anyway, `xattr -dr com.apple.quarantine "/Applications/Squiggly Music.app"` clears the flag on this one app. Don't run it on a folder such as Downloads or Applications: that skips Gatekeeper's check for everything in it. The command hasn't been tried with this app.
+For a “damaged” warning, check the ZIP against its release checksum and run `codesign --verify --deep --strict --verbose=2 "/Applications/Squiggly Music.app"`. If either check fails, discard the copy. Clearing quarantine won't repair a broken signature. If both pass and you trust the download, look for Open Anyway in Privacy & Security. If macOS still blocks the app, leave quarantine in place and report the macOS version, ZIP filename and exact warning in [Issues](https://github.com/parth-thakre/squiggly-music/issues).
 
-The updater only says a new version is out on macOS. electron-updater installs macOS updates through Squirrel.Mac, which needs a signed app. It still reads `latest-mac.yml` for the version.
+The updater still reads `latest-mac.yml` for the version and only announces macOS updates. Squirrel.Mac needs a consistent signing identity across releases.
 
 Built on Linux, not yet tested on a Mac. What only a Mac can show: that the app starts and how Gatekeeper treats it; that the bundled Node loads Homebrew's libmpv; Keychain prompts when the app saves a sign-in; the Local Network prompt for a Navidrome on the local network; the system media controls through the silent clip; the tray icon; the application menu and Cmd shortcuts (the default keys use Ctrl; `keybindings.json` accepts `meta`); reopening a window hidden to the tray from the Dock; and the dmg.
 
@@ -120,7 +122,7 @@ After electron-builder copies the app, `scripts/release-notices.mjs` reads `reso
 
 ## Checking a build
 
-`npm run smoke:runtime -- <app dir>` checks the packaged runtime with the packaged Node. It runs the unpacked esbuild binary and checks its version, then starts the audio process from `app.asar.unpacked`, checks that libmpv loads, decodes a generated WAV to the null output, and exits cleanly. Point it at `dist/win-unpacked`, or at `"/opt/Squiggly Music" --expect-system-libmpv` after installing the RPM or the deb. `--expect-system-libmpv` also fails if the package bundles a libmpv. For macOS, point it at `dist/mac-arm64` or `dist/mac` (or a `.app`). On a Mac with Homebrew's mpv it runs the full test; anywhere else it only checks that the bundled Node, Koffi, and esbuild are Mach-O binaries for the bundle's CPU, that no other CPU's are there, and that there is no libmpv. Add `--sample <file>=<codec>` to also decode your own files, for example `--sample song.flac=flac`.
+`npm run smoke:runtime -- <app dir>` checks the packaged runtime with the packaged Node. It runs the unpacked esbuild binary and checks its version, then starts the audio process from `app.asar.unpacked`, checks that libmpv loads, decodes a generated WAV to the null output, and exits cleanly. Point it at `dist/win-unpacked`, or at `"/opt/Squiggly Music" --expect-system-libmpv` after installing the RPM or the deb. `--expect-system-libmpv` also fails if the package bundles a libmpv. For macOS, point it at `dist/mac-arm64` or `dist/mac` (or a `.app`). On a Mac with Homebrew's mpv it verifies the signature with `codesign` and runs the full test. Other hosts check for the app and framework signature files, the correct CPU's Node, Koffi and esbuild binaries, and the absence of other CPU variants and libmpv. Add `--sample <file>=<codec>` to also decode your own files, for example `--sample song.flac=flac`.
 
 On Linux, you can check the Windows build under Wine with its own Node:
 
@@ -266,4 +268,4 @@ On Windows, compare `(Get-FileHash <file> -Algorithm SHA256).Hash.ToLower()` wit
 grep ' Squiggly-Music-.*-macos-arm64.zip$' SHA256SUMS | shasum -a 256 -c
 ```
 
-The attestation shows the release workflow built the file from the tagged commit. The Windows and macOS builds aren't code-signed yet.
+The attestation shows the release workflow built the file from the tagged commit. Windows builds are unsigned. Mac builds are signed ad hoc.

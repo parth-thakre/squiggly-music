@@ -12,8 +12,8 @@
 //
 // The Linux packages load the system's libmpv. Without one installed, point the loader at an
 // unpacked copy: LD_LIBRARY_PATH=.local/runtime/usr/lib64 (SQUIGGLY_LIBMPV_PATH is ignored here).
-// A macOS bundle can't run anywhere else. On another host the script only checks that its
-// native files are Mach-O binaries for the bundle's CPU, and exits.
+// A macOS bundle can't run anywhere else. On another host, check for signature files and
+// the expected Mach-O binaries, then exit.
 //
 // Options:
 //   --expect-system-libmpv  fail if the package bundles libmpv (Linux packages must not)
@@ -28,6 +28,7 @@ import { fork, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { checkMacSignatures } from './sign-macos.mjs';
 
 const args = process.argv.slice(2);
 const samples = args.flatMap((arg, index) => (arg === '--sample' ? [args[index + 1]] : []));
@@ -66,6 +67,7 @@ const cpuOf = file => {
 };
 // A macOS bundle holds one CPU's binaries, which may not be this Mac's (an x64 bundle under Rosetta).
 const bundleArch = bundle ? cpuOf(join(bundle, 'Contents', 'Frameworks', 'Electron Framework.framework', 'Electron Framework')) : undefined;
+if (bundle) checkMacSignatures(bundle);
 
 if (bundle && process.platform !== 'darwin') {
   // Nothing here can run a macOS binary, so check what can be checked: every native file is a Mach-O

@@ -1,5 +1,5 @@
 // npm run package:mac: builds the macOS packages into dist/ (after `npm run build` and
-// scripts/fetch-macos-runtime.mjs). The apps are unsigned; see docs/packaging.md.
+// scripts/fetch-macos-runtime.mjs). The apps are ad-hoc signed; see docs/packaging.md.
 //
 // On a Mac this is `electron-builder --mac`: a dmg and a zip for arm64 and for x64. On any other
 // host it builds the zips only, for two reasons:
@@ -15,6 +15,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { checkMacSignatures } from './sign-macos.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -44,9 +45,14 @@ try {
     env.ELECTRON_BUILDER_7ZIP_PATH = wrapper;
     console.log('Not a Mac: building the zips only. The dmg needs macOS (hdiutil).');
   }
-  const args = [require.resolve('electron-builder/cli.js'), '--mac', ...(onMac ? [] : ['zip', '--arm64', '--x64']), '--publish', 'never'];
+  const targets = onMac ? [] : ['zip', '--arm64', '--x64', '--config.afterSign=./scripts/sign-macos.mjs'];
+  const args = [require.resolve('electron-builder/cli.js'), '--mac', ...targets, '--publish', 'never'];
   const result = spawnSync(process.execPath, args, { stdio: 'inherit', env });
   if (result.status !== 0) process.exitCode = result.status ?? 1;
+  else {
+    // Fail the build if a future electron-builder skips the hook on non-Mac hosts.
+    for (const dir of ['mac', 'mac-arm64']) checkMacSignatures(join('dist', dir, 'Squiggly Music.app'));
+  }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

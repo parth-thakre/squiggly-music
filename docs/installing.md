@@ -20,17 +20,20 @@ Fedora 45's and Ubuntu 26.04's libmpv 0.41 have been tested. Debian and older Ub
 
 ## macOS 13 or later
 
-The Mac builds are made on Linux and haven't been tried on a Mac yet.
+If you downloaded `Squiggly-Music-0.5.0-macos-arm64.zip`, discard that copy and get **0.5.1 or newer**. The original ZIP passes its published checksum, but the Electron Framework signature inside it is broken. This can make macOS say Squiggly Music “is damaged”.
+
+The Mac builds are made on Linux. Launch on a Mac is still untested. If a newer build shows the same warning, [check the app signature](packaging.md#signing-and-first-launch).
+
+With the ZIP and its matching `SHA256SUMS` in Downloads, run this in Terminal (replace `arm64` with `x64` for Intel):
+
+```bash
+cd ~/Downloads
+grep ' Squiggly-Music-.*-macos-arm64.zip$' SHA256SUMS | shasum -a 256 -c
+```
 
 1. Open `Squiggly-Music-<version>-macos-arm64.zip` (Apple silicon) or `-macos-x64.zip` (Intel) and move Squiggly Music to Applications.
 2. It plays through Homebrew's libmpv, so run `brew install mpv` too.
-3. The app isn't signed. On macOS 15 and later, open it once, then choose Open Anyway in System Settings › Privacy & Security. On earlier versions, Control-click it and choose Open.
-
-To check the download on a Mac, use `shasum`:
-
-```bash
-grep ' Squiggly-Music-.*-macos-arm64.zip$' SHA256SUMS | shasum -a 256 -c
-```
+3. The app is signed ad hoc and Apple hasn't notarized it. If macOS can't verify the developer, open the app once, then choose Open Anyway in System Settings › Privacy & Security. On macOS 13 or 14 you can also Control-click it and choose Open.
 
 ## Android 7 or later
 
