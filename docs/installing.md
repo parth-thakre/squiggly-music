@@ -20,7 +20,9 @@ Fedora 45's and Ubuntu 26.04's libmpv 0.41 have been tested. Debian and older Ub
 
 ## macOS 13 or later
 
-If macOS says Squiggly Music “is damaged”, discard that copy. The v0.5.0 Apple silicon ZIP shipped with a broken Electron Framework signature. Use a corrected build and check its ZIP before opening it.
+If you downloaded `Squiggly-Music-0.5.0-macos-arm64.zip`, discard that copy and get **0.5.1 or newer**. The original ZIP passes its published checksum, but the Electron Framework signature inside it is broken. This can make macOS say Squiggly Music “is damaged”.
+
+The Mac builds are made on Linux. Launch on a Mac is still untested. If a newer build shows the same warning, [check the app signature](packaging.md#signing-and-first-launch).
 
 With the ZIP and its matching `SHA256SUMS` in Downloads, run this in Terminal (replace `arm64` with `x64` for Intel):
 
